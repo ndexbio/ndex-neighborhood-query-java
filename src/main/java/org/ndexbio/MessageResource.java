@@ -80,7 +80,7 @@ public class MessageResource {
 	public Response  interConnectQuery(
 			@PathParam("networkId") final String networkIdStr,
 			@DefaultValue("false") @QueryParam("outputCX2") boolean outputCX2,
-			@DefaultValue("false") @QueryParam("preserveCoordinates") boolean preserveNodeCoordinates,
+			@DefaultValue("false") @QueryParam("preserveCoordinates") boolean preserveCoordinates,
 			final SimplePathQuery queryParameters
 			) throws SolrServerException, IOException, NdexException {
 		
@@ -107,7 +107,7 @@ public class MessageResource {
 			throw new NdexException("IOExcetion when creating the piped output stream: "+ e.getMessage());
 		}
 		
-		new InterConnectQueryWriterThread(out,networkId,queryParameters,nodeIds, outputCX2,preserveNodeCoordinates).start();
+		new InterConnectQueryWriterThread(out,networkId,queryParameters,nodeIds, outputCX2, preserveCoordinates).start();
 		//setZipFlag();
 		return Response.ok().type(MediaType.APPLICATION_JSON_TYPE).entity(in).build();
 		
@@ -179,7 +179,7 @@ public class MessageResource {
 		public Response  queryNetwork(
 				@PathParam("networkId") final String networkIdStr,
 				@DefaultValue("false") @QueryParam("outputCX2") boolean outputCX2,
-				@DefaultValue("false") @QueryParam("perserveCoordinates") boolean perserveCoordinates,
+				@DefaultValue("false") @QueryParam("preserveCoordinates") boolean preserveCoordinates,
 				final SimplePathQuery queryParameters
 				) throws SolrServerException, IOException, NdexException {
 			
@@ -206,7 +206,7 @@ public class MessageResource {
 				throw new NdexException("IOExcetion when creating the piped output stream: "+ e.getMessage());
 			}
 			
-			new CXNetworkQueryWriterThread(out,networkId,queryParameters,nodeIds, outputCX2, perserveCoordinates).start();
+			new CXNetworkQueryWriterThread(out,networkId,queryParameters,nodeIds, outputCX2, preserveCoordinates).start();
 			//setZipFlag();
 			return Response.ok().type(MediaType.APPLICATION_JSON_TYPE).entity(in).build();
 			
