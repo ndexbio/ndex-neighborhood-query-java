@@ -955,6 +955,7 @@ public class NetworkQueryManager {
 			String newAttr = queryNode + "(" + counter + ")";
 			if(!nodeAttrs.containsKey(newAttr))
 				return newAttr;
+			counter++;
 		}
 		throw new NdexException("Failed to find new attribute name for queryNode attribute on node.");
 	}
