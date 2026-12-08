@@ -1,0 +1,242 @@
+# API reference
+
+This page describes the HTTP interface of the NDEx Neighborhood Query service
+as it behaves in version 1.2.0-SNAPSHOT. The examples and the error table were
+recorded by running the service against the test network in
+`src/test/resources`.
+
+- **Base URL:** `http://<host>:8284/query/v1` (the port is configurable, see the
+  [README](../README.md))
+- **Authentication:** none. The service is meant to be reachable only from the
+  NDEx server, which checks permissions before calling it.
+- **Caller:** the NDEx REST server ([ndex-rest](https://github.com/ndexbio/ndex-rest))
+  finds this service through its `NeighborhoodQueryURL` property, for example
+  `NeighborhoodQueryURL=http://localhost:8284/query/v1/network/`.
+
+## Endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/status` | Health check |
+| `POST` | `/network/{networkId}/query` | Neighborhood and adjacent queries |
+| `POST` | `/network/{networkId}/interconnectquery` | Direct and interconnect queries |
+
+## GET /status
+
+Returns `200` with:
+
+```json
+{"status":"online"}
+```
+
+## POST /network/{networkId}/query
+
+Returns the part of a network around a set of query nodes.
+
+| Parameter | In | Type | Default | Meaning |
+|---|---|---|---|---|
+| `networkId` | path | UUID | required | The network to query |
+| `outputCX2` | query | boolean | `false` | Return CX2 instead of CX1 |
+| `perserveCoordinates` | query | boolean | `false` | Keep node coordinates in CX2 output. Note the spelling; see [Known issues](#known-issues) |
+
+The body is a [query object](#query-object). `directOnly` selects the query type:
+
+| `directOnly` | Query type | Nodes returned | Edges returned |
+|---|---|---|---|
+| `false` | Neighborhood | Every node within `searchDepth` steps of a query node | Every edge between two returned nodes |
+| `true` | Adjacent | Same as neighborhood | Only the edges followed to reach those nodes |
+
+## POST /network/{networkId}/interconnectquery
+
+Returns the connections among a set of query nodes.
+
+| Parameter | In | Type | Default | Meaning |
+|---|---|---|---|---|
+| `networkId` | path | UUID | required | The network to query |
+| `outputCX2` | query | boolean | `false` | Return CX2 instead of CX1 |
+| `preserveCoordinates` | query | boolean | `false` | Keep node coordinates in CX2 output |
+
+The body is a [query object](#query-object). `searchDepth` selects the query type:
+
+| `searchDepth` | Query type | Nodes returned | Edges returned |
+|---|---|---|---|
+| less than 2 | Direct | The query nodes only | Every edge between two query nodes |
+| 2 or more | Interconnect | The query nodes, plus every node directly connected to two or more different query nodes | Every edge between two returned nodes |
+
+`directOnly` is ignored by this endpoint.
+
+## Query object
+
+```json
+{
+  "searchString": "TP53 MDM2",
+  "nodeIds": [157, 165],
+  "searchDepth": 1,
+  "edgeLimit": 0,
+  "errorWhenLimitIsOver": false,
+  "directOnly": false
+}
+```
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `nodeIds` | array of integers | none | Node ids to start from. When this field is present, even as an empty array, Solr is not used |
+| `searchString` | string | none | Search terms, used only when `nodeIds` is absent. The terms are looked up in the network's Solr index to find the starting nodes |
+| `searchDepth` | integer | `0` | Number of steps. With the default of `0`, `/query` returns only the query nodes and no edges |
+| `edgeLimit` | integer | `0` | Maximum number of edges in the result. `0` means no limit. See [Edge limit](#edge-limit) |
+| `errorWhenLimitIsOver` | boolean | `false` | What to do when the limit is passed: `true` ends the result with an error, `false` returns a truncated result |
+| `directOnly` | boolean | `false` | Used by `/query` only. `true` selects the adjacent query |
+
+One of `nodeIds` or `searchString` is required.
+
+### How search terms are resolved
+
+- Commas outside double quotes are replaced with spaces.
+- The string is sent to Solr as an `edismax` query over the fields `nodeName`,
+  `represents`, `alias` and `text`, in the core named after the network id.
+- At most 1,000,000 matching node ids are used.
+
+## Response
+
+A successful query returns `200` with content type `application/json`. The body
+is a CX1 document by default, or a CX2 document when `outputCX2=true`. It is
+streamed while the query runs.
+
+The HTTP status is sent before the query finishes, so it does not tell you
+whether the query succeeded. **Always check the last element of the document.**
+
+| Format | Last element on success |
+|---|---|
+| CX1 | `{"status":[{"error":"","success":true}]}` |
+| CX2 | `{"status":[{"success":true}]}` |
+
+### What the service adds to the result
+
+| Addition | CX1 | CX2 |
+|---|---|---|
+| Network name | `<Type> query result on network - <original name>` | `<Type> query on network - <original name>` |
+| `prov:wasDerivedFrom` network attribute | The id of the queried network | Same |
+| `prov:wasGeneratedBy` network attribute | For example `NDEx Neighborhood Query/v1.1 (Depth=1; Query terms="...")` | Same pattern |
+| `querynode` node attribute, `true` on the query nodes | All query types | `/query` only; not set by direct or interconnect queries |
+| `EdgeLimitExceeded` network attribute, when the result was truncated | String `"true"` | Boolean `true` |
+| `NDEx_Query_Comments` network attribute, when an existing `querynode` attribute was renamed | Present | Present |
+
+`<Type>` is `Neighborhood`, `Adjacent`, `Direct` or `Interconnect`.
+
+If the queried network already has a `querynode` node attribute, it is renamed
+so that it does not clash with the one the service adds:
+
+- CX1: existing `querynode` attributes with the boolean value `true` are renamed
+  to `_querynode`.
+- CX2: the existing `querynode` attribute is renamed to `querynode(1)`.
+
+### What is copied from the queried network
+
+Elements are kept only when they belong to a returned node or edge.
+
+| Format | Aspects copied |
+|---|---|
+| CX1 | `nodes`, `edges`, `nodeAttributes`, `edgeAttributes`, `networkAttributes`, `cyVisualProperties`, `functionTerms`, `nodeCitations`, `edgeCitations`, `citations`, `nodeSupports`, `edgeSupports`, `supports`, `@context` |
+| CX2 | `attributeDeclarations`, `nodes`, `edges`, `networkAttributes`, `visualProperties`, `nodeBypasses`, `edgeBypasses`, `visualEditorProperties`, `filterWidgets`, `functionTerms`, `nodeCitations`, `edgeCitations`, `citations`, `nodeSupports`, `edgeSupports`, `supports` |
+
+Other aspects are not copied. In particular:
+
+- CX1 results have no `cartesianLayout`, so they carry no node coordinates.
+- CX2 results have node coordinates removed unless the coordinates parameter is
+  set.
+- The metadata at the start of the result lists every aspect of the queried
+  network, including ones that are not copied.
+
+## Edge limit
+
+When `edgeLimit` is greater than `0` and the query finds more edges than that:
+
+- **`errorWhenLimitIsOver` is `false` (default).** The result is truncated to
+  `edgeLimit` edges and the nodes they connect. It ends with a success status
+  and carries the `EdgeLimitExceeded` network attribute.
+- **`errorWhenLimitIsOver` is `true`.** The result stops early and ends with a
+  failed status. The HTTP status is still `200`.
+
+| Format | Last element in error mode |
+|---|---|
+| CX1 | `{"status":[{"error":"EdgeLimitExceeded","success":false}]}` |
+| CX2 | `{"success":false,"error":"EdgeLimitExceeded"}` |
+
+Note that the CX2 error element is not wrapped in `"status"`.
+
+## Errors and special cases
+
+| Situation | HTTP status | Body |
+|---|---|---|
+| Request body is not valid JSON | `400` | Plain text: `Not able to deserialize data provided.` |
+| Solr rejects the search string | `400` | [Error object](#error-object) (not exercised in the recorded run; taken from the code) |
+| `networkId` is not a UUID | `500` | Error object |
+| Request body is missing | `500` | Error object |
+| `searchString` is used and Solr cannot be reached | `500` | Error object |
+| Wrong HTTP method, for example `GET` on a query endpoint | `500` | Error object |
+| `nodeIds` is empty, or the search matches no nodes | `200` | An empty CX1 network, even when `outputCX2=true` |
+| None of the `nodeIds` exist in the network | `200` | A valid result with no nodes and no edges |
+| `networkId` is a valid UUID but has no data on disk | `200` | Empty body |
+| The query fails after streaming has started | `200` | Incomplete document with no status element |
+
+### Error object
+
+The NDEx error format, as defined by `NDExError` in `ndex-object-model`:
+
+```json
+{
+  "errorCode": "NDEx_Exception",
+  "message": "Uncaught exception java.lang.IllegalArgumentException: Invalid UUID string: not-a-uuid",
+  "stackTrace": "...",
+  "threadId": "18",
+  "timeStamp": "2026-12-08 13:57:19,494"
+}
+```
+
+## Examples
+
+The network id below is the test network in `src/test/resources`. It has six
+nodes, A to F. To try these, start the service with
+`-Dndex.fileRepoPrefix=<repo>/src/test/resources/`.
+
+One-step neighborhood of node B (id 157), as CX2:
+
+```bash
+curl -X POST 'http://localhost:8284/query/v1/network/5d186918-4dfd-11ef-a7fd-005056ae23aa/query?outputCX2=true' \
+  -H 'Content-Type: application/json' \
+  -d '{"nodeIds":[157],"searchDepth":1}'
+```
+
+What each query type returns on that network:
+
+| Request | Nodes | Edges |
+|---|---|---|
+| `/query`, `nodeIds` B, `searchDepth` 1 | A, B, C, E, F | 7 |
+| `/query`, `nodeIds` B, `searchDepth` 1, `directOnly` true | A, B, C, E, F | 4 |
+| `/interconnectquery`, `nodeIds` A and B, `searchDepth` 1 | A, B | 1 |
+| `/interconnectquery`, `nodeIds` A and B, `searchDepth` 2 | A, B, C, F | 6 |
+
+In the last row, C and F are each connected to both A and B. E is connected
+only to B, so it is left out.
+
+## Known issues
+
+These are behaviours of the current version that a client has to work around.
+They are documented here so the reference matches the service.
+
+- **Coordinates parameter spelling.** `/query` reads `perserveCoordinates`;
+  `/interconnectquery` reads `preserveCoordinates`. The correctly spelled name
+  is silently ignored by `/query`.
+- **Empty results are always CX1.** A query that matches no starting nodes
+  returns an empty CX1 network even when `outputCX2=true`.
+- **Client errors are reported as `500`.** An invalid network id, a missing
+  body and a wrong HTTP method all return `500`, and error bodies include a
+  stack trace.
+- **Failures during streaming are not reported.** A missing network or an
+  exception in the middle of a query produces a `200` with an empty or
+  incomplete body.
+- **Query nodes are not flagged in CX2 direct and interconnect results.**
+- **No CORS headers are sent.** The service cannot be called directly from a
+  browser on another origin.
+- **A debug endpoint is exposed.** `POST /mytest` prints the request body to
+  the log and returns `abc`.
