@@ -12,12 +12,12 @@
 
 	<properties>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<resteasy.version>6.2.8.Final</resteasy.version>
+		<resteasy.version>6.2.20.Final</resteasy.version>
 		<servlet-api.version>6.0.0</servlet-api.version>
-		<jetty.version>12.0.11</jetty.version>
-		<maven-shade-plugin.version>3.1.0</maven-shade-plugin.version>
-		<maven-compiler-plugin.version>3.13.0</maven-compiler-plugin.version>
-		<junitVersion>5.10.2</junitVersion>	
+		<jetty.version>12.0.42</jetty.version>
+		<maven-shade-plugin.version>3.6.2</maven-shade-plugin.version>
+		<maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
+		<junitVersion>5.14.5</junitVersion>	
 	</properties>
 
 	<dependencies>
@@ -73,18 +73,18 @@
 		<dependency>
 			<groupId>org.apache.solr</groupId>
 			<artifactId>solr-solrj</artifactId>
-			<version>9.6.0</version>
+			<version>9.6.1</version>
 		</dependency>
 
 		<dependency>
 			<groupId>org.ndexbio</groupId>
 			<artifactId>ndex-object-model</artifactId>
-			<version>2.5.7</version>
+			<version>3.0.6</version>
 		</dependency>
 		<dependency>
 			<groupId>ch.qos.logback</groupId>
 			<artifactId>logback-classic</artifactId>
-			<version>1.5.6</version>
+			<version>1.5.38</version>
 		</dependency>
 		<dependency>
 			<groupId>org.junit.jupiter</groupId>
@@ -109,7 +109,7 @@
 		<dependency>
 			<groupId>org.easymock</groupId>
 			<artifactId>easymock</artifactId>
-			<version>5.3.0</version>
+			<version>5.7.0</version>
 			<scope>test</scope>
 		</dependency>
 	</dependencies>
@@ -157,7 +157,7 @@
 			<plugin>
 				<groupId>org.jacoco</groupId>
 				<artifactId>jacoco-maven-plugin</artifactId>
-				<version>0.8.12</version>
+				<version>0.8.16</version>
 				<executions>
 					<execution>
 						<id>prepare-agent</id>

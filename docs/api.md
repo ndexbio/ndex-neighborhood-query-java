@@ -123,18 +123,67 @@ whether the query succeeded. **Always check the last element of the document.**
 | Network name | `<Type> query result on network - <original name>` | `<Type> query on network - <original name>` |
 | `prov:wasDerivedFrom` network attribute | The id of the queried network | Same |
 | `prov:wasGeneratedBy` network attribute | For example `NDEx Neighborhood Query/v1.1 (Depth=1; Query terms="...")` | Same pattern |
-| `querynode` node attribute, `true` on the query nodes | All query types | `/query` only; not set by direct or interconnect queries |
+| `querynode` node attribute, `true` on the query nodes | All query types | All query types |
 | `EdgeLimitExceeded` network attribute, when the result was truncated | String `"true"` | Boolean `true` |
 | `NDEx_Query_Comments` network attribute, when an existing `querynode` attribute was renamed | Present | Present |
 
 `<Type>` is `Neighborhood`, `Adjacent`, `Direct` or `Interconnect`.
 
 If the queried network already has a `querynode` node attribute, it is renamed
-so that it does not clash with the one the service adds:
+first. See [The querynode attribute](#the-querynode-attribute).
 
-- CX1: existing `querynode` attributes with the boolean value `true` are renamed
-  to `_querynode`.
-- CX2: the existing `querynode` attribute is renamed to `querynode(1)`.
+### The querynode attribute
+
+Every result marks the nodes the query started from with the node attribute
+`querynode` set to `true`. The name is all lowercase and is matched exactly, so
+an attribute called `queryNode` is treated as an ordinary attribute.
+
+A network can already have a `querynode` attribute, usually because it is a
+saved query result. In that case the service keeps the old values but moves
+them to another name, so that in the result `querynode` always means "query
+node of this query".
+
+#### CX2
+
+- The existing `querynode` attribute is renamed to `querynode(N)`, where `N` is
+  the smallest number, starting at 1, that no node attribute is using yet. Its
+  declaration (data type, default value, alias) and the values on all returned
+  nodes move with it, whatever the data type.
+- Attributes that are already called `querynode(1)`, `querynode(2)` and so on
+  are left as they are.
+- A new `querynode` attribute is declared as a boolean with the default `false`
+  and set to `true` on the query nodes of this query.
+- The network attribute `NDEx_Query_Comments` records the rename, for example:
+  `All node attributes 'querynode' in your parenent network have been renamed to 'querynode(2)' in the query result.`
+
+So after a query is run on a saved result, and again on the saved result of
+that, the attributes read as follows:
+
+| Query run on | `querynode` | `querynode(1)` | `querynode(2)` |
+|---|---|---|---|
+| The original network | Query nodes of query 1 | | |
+| The saved result of query 1 | Query nodes of query 2 | Query nodes of query 1 | |
+| The saved result of query 2 | Query nodes of query 3 | Query nodes of query 1 | Query nodes of query 2 |
+
+`querynode` is always the current query, and among the numbered attributes a
+higher number is a more recent query.
+
+#### CX1
+
+CX1 results handle this more simply, and less completely:
+
+- A `querynode` attribute is renamed to `_querynode` only when its data type is
+  boolean and its value is `true`. There is no numbering.
+- `querynode` attributes with any other value, such as `false` or a string, are
+  left under the name `querynode`.
+- `querynode` = `true` is then added to the query nodes of this query.
+- The network attribute `NDEx_Query_Comments` is added when at least one
+  attribute was renamed.
+
+This leaves two gaps, listed under [Known issues](#known-issues): a node can end
+up with two attributes of the same name, and the history of more than one
+earlier query cannot be told apart. Use CX2 output when the queried network may
+itself be a query result.
 
 ### What is copied from the queried network
 
@@ -238,7 +287,10 @@ They are documented here so the reference matches the service.
 - **Failures during streaming are not reported.** A missing network or an
   exception in the middle of a query produces a `200` with an empty or
   incomplete body.
-- **Query nodes are not flagged in CX2 direct and interconnect results.**
+- **CX1 results can contain duplicate `querynode` attributes.** When the queried
+  network already has `querynode` or `_querynode` node attributes, a node in a
+  CX1 result can carry two `querynode` attributes (an old `false` and the new
+  `true`) or two `_querynode` attributes. CX2 results do not have this problem.
 - **No CORS headers are sent.** The service cannot be called directly from a
   browser on another origin.
 - **A debug endpoint is exposed.** `POST /mytest` prints the request body to
