@@ -1,50 +1,296 @@
 package org.ndexbio;
 
+import static org.easymock.EasyMock.anyObject;
+import static org.easymock.EasyMock.eq;
+import static org.easymock.EasyMock.expect;
+import static org.easymock.EasyMock.expectLastCall;
+import static org.easymock.EasyMock.getCurrentArguments;
+import static org.easymock.EasyMock.mock;
+import static org.easymock.EasyMock.replay;
+import static org.easymock.EasyMock.verify;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
-import java.util.UUID;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.stream.Stream;
 
-import org.jboss.resteasy.mock.MockDispatcherFactory;
-import org.jboss.resteasy.mock.MockHttpRequest;
-import org.jboss.resteasy.mock.MockHttpResponse;
-import org.jboss.resteasy.spi.Dispatcher;
+import org.apache.solr.client.solrj.SolrRequest;
+import org.apache.solr.client.solrj.SolrServerException;
+import org.apache.solr.client.solrj.impl.BaseHttpSolrClient.RemoteSolrException;
+import org.apache.solr.client.solrj.impl.HttpSolrClientBase;
+import org.apache.solr.client.solrj.response.QueryResponse;
+import org.apache.solr.common.SolrDocument;
+import org.apache.solr.common.SolrDocumentList;
+import org.apache.solr.common.params.CommonParams;
+import org.apache.solr.common.params.SolrParams;
+import org.apache.solr.common.util.NamedList;
+import org.eclipse.jetty.server.Server;
+import org.eclipse.jetty.server.ServerConnector;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.ndexbio.cx2.aspect.element.core.Cx2Network;
 import org.ndexbio.cx2.aspect.element.core.CxNode;
+import org.ndexbio.cxio.util.CxConstants;
+import org.ndexbio.model.object.SimplePathQuery;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
-import jakarta.ws.rs.core.MediaType;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import ch.qos.logback.classic.Level;
 
 /**
- * Tests the REST endpoints through RESTEasy's in-memory dispatcher, so that the
- * request is bound to the resource method the same way it is on the server.
+ * Calls the REST endpoints over HTTP on the embedded Jetty server, so that the path from
+ * the request to the result streamed by the writer threads is covered as a client sees it.
+ * What a query selects from a network is covered in detail by {@link NetworkQueryManagerTest}.
+ *
+ * No external service is needed: the server listens on a free port, the networks are
+ * the fixtures in src/test/resources and Solr is replaced by {@link #openFakeSolrIndex(String)}.
  */
+@Timeout(60)
 public class MessageResourceTests {
 
-	private static final UUID NETWORK_ID = NetworkQueryManagerTest.NETWORK_ID;
-	private static final long NODE_B = 157L;
+	/** The network used by {@link NetworkQueryManagerTest}. It has 6 nodes and 8 edges, in CX1 and CX2. */
+	private static final String NETWORK_ID = NetworkQueryManagerTest.NETWORK_ID.toString();
 
-	private static Dispatcher dispatcher;
+	/** A copy of {@link #NETWORK_ID} in which the files of the nodes aspects end in the middle of the list of nodes. */
+	private static final String TRUNCATED_NODES_NETWORK_ID = "0b0b0b0b-0000-4000-8000-000000000001";
+
+	/** A copy of {@link #NETWORK_ID} in which the files of the nodes aspects are not JSON. */
+	private static final String UNPARSABLE_NODES_NETWORK_ID = "0b0b0b0b-0000-4000-8000-000000000002";
+
+	/** A well formed id that no network has. */
+	private static final String UNKNOWN_NETWORK_ID = "0b0b0b0b-0000-4000-8000-000000000003";
+
+	// Node ids of the network. D (161) is the only node that is not a neighbor of B.
+	private static final long A = 165, B = 157, C = 163, E = 155, F = 159;
+
+	// Edge ids of the network. C - D (177) is the only edge that is not in the neighborhood of B.
+	private static final long A_F = 181, C_A = 179, C_F = 175, C_B = 173, B_A = 171, B_F = 169, B_E = 167;
+
+	private static final String NEIGHBORHOOD_QUERY = "/network/" + NETWORK_ID + "/query";
+	private static final String INTERCONNECT_QUERY = "/network/" + NETWORK_ID + "/interconnectquery";
+
+	private static final String EDGE_LIMIT_EXCEEDED = "EdgeLimitExceeded";
+
+	/** What the fake Solr index finds for a search string. Any other search string finds nothing. */
+	private static final Map<String, List<String>> SOLR_INDEX = Map.of(
+			"B", List.of(String.valueOf(B)),
+			"A B", List.of(String.valueOf(A), String.valueOf(B)));
+
+	/** A search string that the fake Solr index rejects the way Solr rejects a query it can't parse. */
+	private static final String UNPARSABLE_SEARCH_STRING = "name:[";
+	private static final String SOLR_PARSE_ERROR = "org.apache.solr.search.SyntaxError: Cannot parse 'name:['";
+
+	/** A search string for which the fake Solr index fails the way the client does when Solr can't be reached. */
+	private static final String SOLR_DOWN_SEARCH_STRING = "solr is down";
+	private static final String SOLR_DOWN_ERROR = "Server refused connection at: " + SingleNetworkSolrIdxManager.DEFAULT_SOLR_URL;
+
+	/** The Solr clients handed to the service since the start of the test, as network id and client. */
+	private static final List<Map.Entry<String, HttpSolrClientBase>> solrClients = new CopyOnWriteArrayList<>();
+
+	/** The queries the fake Solr index received since the start of the test. */
+	private static final List<String> solrQueries = new CopyOnWriteArrayList<>();
+
+	private static final ObjectMapper MAPPER = new ObjectMapper();
+	private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+
+	@TempDir
+	static Path dataDir;
+
+	private static Server server;
+	private static String baseUri;
+	private static Level originalLogLevel;
+
+	/**
+	 * The service as it is deployed, except that it gets to Solr through {@link #openFakeSolrIndex(String)}.
+	 * RESTEasy creates it from its class name.
+	 */
+	public static class TestApplication extends NeighborhoodQueryApplication {
+		public TestApplication() {
+			super(new MessageResource(MessageResourceTests::openFakeSolrIndex));
+		}
+	}
 
 	@BeforeAll
-	public static void setUp() {
-		File file = new File("src" + File.separator + "test" + File.separator + "resources");
-		NetworkQueryManager.setDataFilePathPrefix(file.getAbsolutePath() + File.separator);
+	static void startServer() throws Exception {
+		// Without a logback configuration everything is logged at DEBUG, which for Jetty is megabytes
+		// per run. The service sets the same level when it starts.
+		ch.qos.logback.classic.Logger rootLog = (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
+		originalLogLevel = rootLog.getLevel();
+		rootLog.setLevel(Level.INFO);
 
-		dispatcher = MockDispatcherFactory.createDispatcher();
-		dispatcher.getRegistry().addSingletonResource(new MessageResource());
+		copyAspects(NETWORK_ID, NETWORK_ID);
+		copyAspects(NETWORK_ID, TRUNCATED_NODES_NETWORK_ID);
+		copyAspects(NETWORK_ID, UNPARSABLE_NODES_NETWORK_ID);
+		for (String aspectDir : List.of("aspects", "aspects_cx2")) {
+			Path nodes = dataDir.resolve(TRUNCATED_NODES_NETWORK_ID).resolve(aspectDir).resolve("nodes");
+			String content = Files.readString(nodes);
+			Files.writeString(nodes, content.substring(0, content.length() / 2));
+			Files.writeString(dataDir.resolve(UNPARSABLE_NODES_NETWORK_ID).resolve(aspectDir).resolve("nodes"), "not JSON");
+		}
+		NetworkQueryManager.setDataFilePathPrefix(dataDir.toString() + File.separator);
+
+		server = App.createServer(0, TestApplication.class);
+		server.start();
+		baseUri = "http://localhost:" + port(server) + "/query/v1";
 	}
 
 	@AfterAll
-	public static void tearDown() {
+	static void stopServer() throws Exception {
+		if (server != null)
+			server.stop();
 		NetworkQueryManager.setDataFilePathPrefix(NetworkQueryManagerTest.ORIG_PATH_PREFIX);
+		((ch.qos.logback.classic.Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME)).setLevel(originalLogLevel);
 	}
+
+	@BeforeEach
+	void forgetSolrRequests() {
+		solrClients.clear();
+		solrQueries.clear();
+	}
+
+	// ---------------------------------------------------------------- status
+
+	@Test
+	public void testStatus() throws Exception {
+		HttpResponse<String> response = get(baseUri + "/status");
+
+		assertEquals(200, response.statusCode());
+		assertJsonContentType(response);
+		assertEquals(MAPPER.readTree("{\"status\":\"online\"}"), MAPPER.readTree(response.body()));
+	}
+
+	/** The other tests replace Solr, so this one checks that the application the service really deploys starts. */
+	@Test
+	public void testStatusOfServerAsDeployed() throws Exception {
+		Server deployed = App.createServer(0);
+		deployed.start();
+		try {
+			HttpResponse<String> response = get("http://localhost:" + port(deployed) + "/query/v1/status");
+
+			assertEquals(200, response.statusCode());
+			assertEquals("online", MAPPER.readTree(response.body()).path("status").asText());
+		} finally {
+			deployed.stop();
+		}
+	}
+
+	// ---------------------------------------------------------------- neighborhood query
+
+	@Test
+	public void testNeighborhoodQueryCX1() throws Exception {
+		HttpResponse<String> response = post(NEIGHBORHOOD_QUERY, query("B", 1, List.of(B)));
+
+		assertEquals(200, response.statusCode());
+		assertJsonContentType(response);
+		JsonNode cx = MAPPER.readTree(response.body());
+		assertTrue(cx.get(0).has("numberVerification"), "CX1 starts with the number verification");
+		assertEquals(Set.of(A, B, C, E, F), ids(aspect(cx, "nodes"), "@id"));
+		assertEquals(Set.of(A_F, C_A, C_F, C_B, B_A, B_F, B_E), ids(aspect(cx, "edges"), "@id"));
+		assertEquals(Set.of(B), queryNodesCX1(cx));
+		assertEquals(NETWORK_ID, networkAttributeCX1(cx, "prov:wasDerivedFrom"));
+		assertEquals("NDEx Neighborhood Query/v1.1 (Depth=1; Query terms=\"B\")", networkAttributeCX1(cx, "prov:wasGeneratedBy"));
+		assertSuccess(cx);
+		assertTrue(solrClients.isEmpty(), "Solr is not asked when the request has node ids");
+	}
+
+	@Test
+	public void testNeighborhoodQueryCX2() throws Exception {
+		HttpResponse<String> response = post(NEIGHBORHOOD_QUERY + "?outputCX2=true", query("B", 1, List.of(B)));
+
+		assertEquals(200, response.statusCode());
+		assertJsonContentType(response);
+		JsonNode cx = MAPPER.readTree(response.body());
+		assertEquals("2.0", cx.get(0).path("CXVersion").asText());
+		assertEquals(Set.of(A, B, C, E, F), ids(aspect(cx, "nodes"), "id"));
+		assertEquals(Set.of(A_F, C_A, C_F, C_B, B_A, B_F, B_E), ids(aspect(cx, "edges"), "id"));
+		assertEquals(Set.of(B), queryNodesCX2(cx));
+		assertNoCoordinates(cx);
+		JsonNode networkAttributes = aspect(cx, "networkAttributes").get(0);
+		assertEquals(NETWORK_ID, networkAttributes.path("prov:wasDerivedFrom").asText());
+		assertEquals("NDEx Neighborhood Query/v1.1 (Depth=1; Query terms=\"B\")", networkAttributes.path("prov:wasGeneratedBy").asText());
+		assertSuccess(cx);
+	}
+
+	// ---------------------------------------------------------------- interconnect query
+
+	@Test
+	public void testInterconnectQueryCX1() throws Exception {
+		HttpResponse<String> response = post(INTERCONNECT_QUERY, query("A B", 2, List.of(A, B)));
+
+		assertEquals(200, response.statusCode());
+		assertJsonContentType(response);
+		JsonNode cx = MAPPER.readTree(response.body());
+		assertTrue(cx.get(0).has("numberVerification"), "CX1 starts with the number verification");
+		// E is left out because it is connected to only one of the query nodes.
+		assertEquals(Set.of(A, B, C, F), ids(aspect(cx, "nodes"), "@id"));
+		assertEquals(Set.of(A_F, C_A, C_F, C_B, B_A, B_F), ids(aspect(cx, "edges"), "@id"));
+		assertEquals(Set.of(A, B), queryNodesCX1(cx));
+		assertEquals(NETWORK_ID, networkAttributeCX1(cx, "prov:wasDerivedFrom"));
+		assertSuccess(cx);
+		assertTrue(solrClients.isEmpty(), "Solr is not asked when the request has node ids");
+	}
+
+	@Test
+	public void testInterconnectQueryCX2() throws Exception {
+		HttpResponse<String> response = post(INTERCONNECT_QUERY + "?outputCX2=true", query("A B", 2, List.of(A, B)));
+
+		assertEquals(200, response.statusCode());
+		assertJsonContentType(response);
+		JsonNode cx = MAPPER.readTree(response.body());
+		assertEquals("2.0", cx.get(0).path("CXVersion").asText());
+		assertEquals(Set.of(A, B, C, F), ids(aspect(cx, "nodes"), "id"));
+		assertEquals(Set.of(A_F, C_A, C_F, C_B, B_A, B_F), ids(aspect(cx, "edges"), "id"));
+		assertEquals(Set.of(A, B), queryNodesCX2(cx));
+		assertNoCoordinates(cx);
+		assertEquals(NETWORK_ID, aspect(cx, "networkAttributes").get(0).path("prov:wasDerivedFrom").asText());
+		assertSuccess(cx);
+	}
+
+	/** With a depth of 1 the interconnect query only returns the edges between the query nodes. */
+	@Test
+	public void testInterconnectQueryCX2DirectOnly() throws Exception {
+		HttpResponse<String> response = post(INTERCONNECT_QUERY + "?outputCX2=true", query("A B", 1, List.of(A, B)));
+
+		assertEquals(200, response.statusCode());
+		JsonNode cx = MAPPER.readTree(response.body());
+		assertEquals(Set.of(A, B), ids(aspect(cx, "nodes"), "id"));
+		assertEquals(Set.of(B_A), ids(aspect(cx, "edges"), "id"));
+		assertSuccess(cx);
+	}
+
+	// ---------------------------------------------------------------- node coordinates in CX2
 
 	/**
 	 * Both query endpoints must keep node coordinates in CX2 output when
@@ -53,7 +299,7 @@ public class MessageResourceTests {
 	@ParameterizedTest(name = "{0}?preserveCoordinates=true keeps coordinates")
 	@CsvSource({ "query", "interconnectquery" })
 	public void testCoordinatesKeptWhenRequested(String endpoint) throws Exception {
-		CxNode node = queryCX2(endpoint, "&preserveCoordinates=true").getNodes().get(NODE_B);
+		CxNode node = queryCX2(endpoint, "&preserveCoordinates=true").getNodes().get(B);
 
 		assertNotNull(node.getX(), "x coordinate");
 		assertNotNull(node.getY(), "y coordinate");
@@ -64,7 +310,7 @@ public class MessageResourceTests {
 	@ParameterizedTest(name = "{0} removes coordinates by default")
 	@CsvSource({ "query", "interconnectquery" })
 	public void testCoordinatesRemovedByDefault(String endpoint) throws Exception {
-		CxNode node = queryCX2(endpoint, "").getNodes().get(NODE_B);
+		CxNode node = queryCX2(endpoint, "").getNodes().get(B);
 
 		assertNull(node.getX(), "x coordinate");
 		assertNull(node.getY(), "y coordinate");
@@ -73,7 +319,7 @@ public class MessageResourceTests {
 	@ParameterizedTest(name = "{0}?preserveCoordinates=false removes coordinates")
 	@CsvSource({ "query", "interconnectquery" })
 	public void testCoordinatesRemovedWhenParameterIsFalse(String endpoint) throws Exception {
-		CxNode node = queryCX2(endpoint, "&preserveCoordinates=false").getNodes().get(NODE_B);
+		CxNode node = queryCX2(endpoint, "&preserveCoordinates=false").getNodes().get(B);
 
 		assertNull(node.getX(), "x coordinate");
 		assertNull(node.getY(), "y coordinate");
@@ -81,15 +327,500 @@ public class MessageResourceTests {
 
 	/** Posts a CX2 query that starts at node B and returns the parsed result. */
 	private static Cx2Network queryCX2(String endpoint, String extraQueryString) throws Exception {
-		MockHttpRequest request = MockHttpRequest
-				.post("/v1/network/" + NETWORK_ID + "/" + endpoint + "?outputCX2=true" + extraQueryString)
-				.contentType(MediaType.APPLICATION_JSON_TYPE)
-				.content(("{\"nodeIds\":[" + NODE_B + "],\"searchDepth\":1}").getBytes("UTF-8"));
-		MockHttpResponse response = new MockHttpResponse();
+		HttpResponse<String> response = post("/network/" + NETWORK_ID + "/" + endpoint + "?outputCX2=true" + extraQueryString,
+				"{\"nodeIds\":[" + B + "],\"searchDepth\":1}");
 
-		dispatcher.invoke(request, response);
+		assertEquals(200, response.statusCode());
+		return new Cx2Network(new ByteArrayInputStream(response.body().getBytes(StandardCharsets.UTF_8)));
+	}
 
-		assertEquals(200, response.getStatus());
-		return new Cx2Network(new ByteArrayInputStream(response.getOutput()));
+	// ---------------------------------------------------------------- empty node set
+
+	/** The empty network is a CX1 document whatever the output format asked for. */
+	@Test
+	public void testEmptyNodeIdsReturnsEmptyNetwork() throws Exception {
+		for (String endpoint : List.of(NEIGHBORHOOD_QUERY, NEIGHBORHOOD_QUERY + "?outputCX2=true",
+				INTERCONNECT_QUERY, INTERCONNECT_QUERY + "?outputCX2=true")) {
+			HttpResponse<String> response = post(endpoint, query("B", 1, List.of()));
+
+			assertEquals(200, response.statusCode(), endpoint);
+			assertJsonContentType(response);
+			assertEquals(CxConstants.EMPTY_NETWORK, response.body(), endpoint);
+			assertSuccess(MAPPER.readTree(response.body()));
+		}
+		assertTrue(solrClients.isEmpty(), "Solr is not asked when the request has node ids");
+	}
+
+	/** Node ids that are not in the network are not an error. The result is a complete document without nodes or edges. */
+	@Test
+	public void testNodeIdsNotInNetwork() throws Exception {
+		HttpResponse<String> cx1Response = post(NEIGHBORHOOD_QUERY, query("X", 1, List.of(999999L)));
+		HttpResponse<String> cx2Response = post(NEIGHBORHOOD_QUERY + "?outputCX2=true", query("X", 1, List.of(999999L)));
+
+		assertEquals(200, cx1Response.statusCode());
+		JsonNode cx1 = MAPPER.readTree(cx1Response.body());
+		assertEquals(Set.of(), ids(aspect(cx1, "nodes"), "@id"));
+		assertEquals(Set.of(), ids(aspect(cx1, "edges"), "@id"));
+		assertSuccess(cx1);
+
+		assertEquals(200, cx2Response.statusCode());
+		JsonNode cx2 = MAPPER.readTree(cx2Response.body());
+		assertEquals(Set.of(), ids(aspect(cx2, "nodes"), "id"));
+		assertEquals(Set.of(), ids(aspect(cx2, "edges"), "id"));
+		assertSuccess(cx2);
+	}
+
+	// ---------------------------------------------------------------- search string, resolved by Solr
+
+	@Test
+	public void testNeighborhoodQueryBySearchString() throws Exception {
+		HttpResponse<String> response = post(NEIGHBORHOOD_QUERY + "?outputCX2=true", query("B", 1, null));
+
+		assertEquals(200, response.statusCode());
+		JsonNode cx = MAPPER.readTree(response.body());
+		assertEquals(Set.of(A, B, C, E, F), ids(aspect(cx, "nodes"), "id"));
+		assertEquals(Set.of(B), queryNodesCX2(cx));
+		assertSuccess(cx);
+		assertSolrWasAskedOnce(NETWORK_ID, "B");
+	}
+
+	@Test
+	public void testInterconnectQueryBySearchString() throws Exception {
+		HttpResponse<String> response = post(INTERCONNECT_QUERY, query("A B", 2, null));
+
+		assertEquals(200, response.statusCode());
+		JsonNode cx = MAPPER.readTree(response.body());
+		assertEquals(Set.of(A, B, C, F), ids(aspect(cx, "nodes"), "@id"));
+		assertEquals(Set.of(A, B), queryNodesCX1(cx));
+		assertSuccess(cx);
+		assertSolrWasAskedOnce(NETWORK_ID, "A B");
+	}
+
+	@Test
+	public void testSearchStringWithoutMatchReturnsEmptyNetwork() throws Exception {
+		for (String endpoint : List.of(NEIGHBORHOOD_QUERY, INTERCONNECT_QUERY)) {
+			forgetSolrRequests();
+
+			HttpResponse<String> response = post(endpoint, query("no such node", 1, null));
+
+			assertEquals(200, response.statusCode(), endpoint);
+			assertEquals(CxConstants.EMPTY_NETWORK, response.body(), endpoint);
+			assertSolrWasAskedOnce(NETWORK_ID, "no such node");
+		}
+	}
+
+	/** A search string that Solr can't parse is the client's mistake, and is reported as such. */
+	@Test
+	public void testSearchStringRejectedBySolrIsBadRequest() throws Exception {
+		for (String endpoint : List.of(NEIGHBORHOOD_QUERY, INTERCONNECT_QUERY)) {
+			forgetSolrRequests();
+
+			HttpResponse<String> response = post(endpoint, query(UNPARSABLE_SEARCH_STRING, 1, null));
+
+			assertEquals(400, response.statusCode(), endpoint);
+			assertJsonContentType(response);
+			JsonNode error = MAPPER.readTree(response.body());
+			assertEquals("NDEx_Bad_Request_Exception", error.path("errorCode").asText(), endpoint);
+			assertEquals(SOLR_PARSE_ERROR, error.path("message").asText(), endpoint);
+			assertSolrWasAskedOnce(NETWORK_ID, UNPARSABLE_SEARCH_STRING);
+		}
+	}
+
+	@Test
+	public void testSolrFailureIsServerError() throws Exception {
+		for (String endpoint : List.of(NEIGHBORHOOD_QUERY, INTERCONNECT_QUERY)) {
+			forgetSolrRequests();
+
+			HttpResponse<String> response = post(endpoint, query(SOLR_DOWN_SEARCH_STRING, 1, null));
+
+			assertErrorObject(response, 500, "Uncaught exception " + SolrServerException.class.getName() + ": " + SOLR_DOWN_ERROR);
+			assertSolrWasAskedOnce(NETWORK_ID, SOLR_DOWN_SEARCH_STRING);
+		}
+	}
+
+	// ---------------------------------------------------------------- invalid requests
+
+	@Test
+	public void testInvalidNetworkId() throws Exception {
+		for (String endpoint : List.of("/network/not-a-uuid/query", "/network/not-a-uuid/interconnectquery")) {
+			HttpResponse<String> response = post(endpoint, query("B", 1, List.of(B)));
+
+			assertErrorObject(response, 500, "Uncaught exception java.lang.IllegalArgumentException: Invalid UUID string: not-a-uuid");
+		}
+	}
+
+	@Test
+	public void testMissingBody() throws Exception {
+		for (String endpoint : List.of(NEIGHBORHOOD_QUERY, INTERCONNECT_QUERY)) {
+			HttpResponse<String> response = post(endpoint, "");
+
+			assertEquals(500, response.statusCode(), endpoint);
+			assertJsonContentType(response);
+			assertEquals("NDEx_Exception", MAPPER.readTree(response.body()).path("errorCode").asText(), endpoint);
+		}
+	}
+
+	/** Errors that RESTEasy raises before a resource method is called get the same error object. */
+	@Test
+	public void testWrongHttpMethod() throws Exception {
+		HttpResponse<String> response = get(baseUri + NEIGHBORHOOD_QUERY);
+
+		assertEquals(500, response.statusCode());
+		assertJsonContentType(response);
+		JsonNode error = MAPPER.readTree(response.body());
+		assertEquals("NDEx_Exception", error.path("errorCode").asText());
+		assertTrue(error.path("message").asText().startsWith("Uncaught exception jakarta.ws.rs.NotAllowedException"), error.path("message").asText());
+	}
+
+	@Test
+	public void testMalformedBody() throws Exception {
+		for (String endpoint : List.of(NEIGHBORHOOD_QUERY, INTERCONNECT_QUERY)) {
+			HttpResponse<String> response = post(endpoint, "{\"searchString\":\"B\",\"nodeIds\":[");
+
+			assertEquals(400, response.statusCode(), endpoint);
+		}
+	}
+
+	// ---------------------------------------------------------------- edge limit
+
+	@Test
+	public void testNeighborhoodQueryOverEdgeLimitIsError() throws Exception {
+		String query = query("B", 1, List.of(B), 3, true);
+
+		assertEdgeLimitError(post(NEIGHBORHOOD_QUERY, query), "@id");
+		assertEdgeLimitError(post(NEIGHBORHOOD_QUERY + "?outputCX2=true", query), "id");
+	}
+
+	@Test
+	public void testNeighborhoodQueryOverEdgeLimitIsTruncatedCX1() throws Exception {
+		HttpResponse<String> response = post(NEIGHBORHOOD_QUERY, query("B", 1, List.of(B), 3, false));
+
+		assertEquals(200, response.statusCode());
+		JsonNode cx = MAPPER.readTree(response.body());
+		assertEquals(3, aspect(cx, "edges").size());
+		assertEquals("true", networkAttributeCX1(cx, EDGE_LIMIT_EXCEEDED));
+		assertEquals(Set.of(B), queryNodesCX1(cx));
+		assertSuccess(cx);
+	}
+
+	@Test
+	public void testNeighborhoodQueryOverEdgeLimitIsTruncatedCX2() throws Exception {
+		HttpResponse<String> response = post(NEIGHBORHOOD_QUERY + "?outputCX2=true", query("B", 1, List.of(B), 3, false));
+
+		assertEquals(200, response.statusCode());
+		JsonNode cx = MAPPER.readTree(response.body());
+		assertEquals(3, aspect(cx, "edges").size());
+		assertTrue(aspect(cx, "networkAttributes").get(0).path(EDGE_LIMIT_EXCEEDED).asBoolean());
+		assertEquals(Set.of(B), queryNodesCX2(cx));
+		assertSuccess(cx);
+	}
+
+	@Test
+	public void testNeighborhoodQueryWithinEdgeLimit() throws Exception {
+		// The neighborhood of B has exactly 7 edges.
+		HttpResponse<String> response = post(NEIGHBORHOOD_QUERY + "?outputCX2=true", query("B", 1, List.of(B), 7, true));
+
+		assertEquals(200, response.statusCode());
+		JsonNode cx = MAPPER.readTree(response.body());
+		assertEquals(7, aspect(cx, "edges").size());
+		assertFalse(aspect(cx, "networkAttributes").get(0).has(EDGE_LIMIT_EXCEEDED));
+		assertSuccess(cx);
+	}
+
+	@Test
+	public void testInterconnectQueryOverEdgeLimitIsError() throws Exception {
+		String query = query("A B", 2, List.of(A, B), 1, true);
+
+		assertEdgeLimitError(post(INTERCONNECT_QUERY, query), "@id");
+		assertEdgeLimitError(post(INTERCONNECT_QUERY + "?outputCX2=true", query), "id");
+	}
+
+	@Test
+	public void testInterconnectQueryOverEdgeLimitIsTruncatedCX1() throws Exception {
+		HttpResponse<String> response = post(INTERCONNECT_QUERY, query("A B", 2, List.of(A, B), 1, false));
+
+		assertEquals(200, response.statusCode());
+		JsonNode cx = MAPPER.readTree(response.body());
+		assertEquals(1, aspect(cx, "edges").size());
+		assertEquals("true", networkAttributeCX1(cx, EDGE_LIMIT_EXCEEDED));
+		assertSuccess(cx);
+	}
+
+	@Test
+	public void testInterconnectQueryOverEdgeLimitIsTruncatedCX2() throws Exception {
+		HttpResponse<String> response = post(INTERCONNECT_QUERY + "?outputCX2=true", query("A B", 2, List.of(A, B), 1, false));
+
+		assertEquals(200, response.statusCode());
+		JsonNode cx = MAPPER.readTree(response.body());
+		assertEquals(1, aspect(cx, "edges").size());
+		assertTrue(aspect(cx, "networkAttributes").get(0).path(EDGE_LIMIT_EXCEEDED).asBoolean());
+		assertSuccess(cx);
+	}
+
+	// ---------------------------------------------------------------- failures in the writer thread
+
+	/**
+	 * The status of the response is sent before the writer thread reads the network, so a failure
+	 * while the result is written can't change it. What the client gets is a 200 with a body that
+	 * stops where the writer failed: it is not valid JSON and it doesn't end with the status of the
+	 * CX, which is how a client can tell the result is not complete.
+	 *
+	 * Here the writer fails with an unchecked exception, in the middle of the nodes.
+	 */
+	@Test
+	public void testWriterFailureAfterStreamingStarted() throws Exception {
+		for (HttpResponse<String> response : queryAllEndpoints(TRUNCATED_NODES_NETWORK_ID)) {
+			assertResultCutShort(response);
+			assertTrue(response.body().contains("\"nodes\":["), () -> "Expected the failure to be in the nodes: " + response.body());
+		}
+	}
+
+	/** As above, but the writer fails with an IOException, which it catches, when it opens the nodes. */
+	@Test
+	public void testWriterFailureOnUnparsableAspectFile() throws Exception {
+		for (HttpResponse<String> response : queryAllEndpoints(UNPARSABLE_NODES_NETWORK_ID)) {
+			assertResultCutShort(response);
+		}
+	}
+
+	/**
+	 * Whether the network exists is only found out by the writer thread, so a network that is not
+	 * there is not an error response either: the writer fails before writing anything, and the
+	 * client gets a 200 with an empty body.
+	 */
+	@Test
+	public void testUnknownNetworkFailsInWriterBeforeAnyOutput() throws Exception {
+		for (HttpResponse<String> response : queryAllEndpoints(UNKNOWN_NETWORK_ID)) {
+			assertEquals(200, response.statusCode(), () -> response.uri().toString());
+			assertEquals("", response.body(), () -> response.uri().toString());
+		}
+	}
+
+	/** After the failures above the server still answers, and a query on an intact network is complete. */
+	@Test
+	public void testServerWorksAfterWriterFailure() throws Exception {
+		queryAllEndpoints(TRUNCATED_NODES_NETWORK_ID);
+		queryAllEndpoints(UNPARSABLE_NODES_NETWORK_ID);
+		queryAllEndpoints(UNKNOWN_NETWORK_ID);
+
+		HttpResponse<String> response = post(NEIGHBORHOOD_QUERY, query("B", 1, List.of(B)));
+
+		assertEquals(200, response.statusCode());
+		JsonNode cx = MAPPER.readTree(response.body());
+		assertEquals(Set.of(A, B, C, E, F), ids(aspect(cx, "nodes"), "@id"));
+		assertSuccess(cx);
+	}
+
+	// ---------------------------------------------------------------- fake Solr
+
+	/**
+	 * Stands in for the Solr index of a network. The manager is the real one, only the
+	 * client that would send the query to Solr is replaced.
+	 */
+	private static SingleNetworkSolrIdxManager openFakeSolrIndex(String networkId) {
+		HttpSolrClientBase client = mock(HttpSolrClientBase.class);
+		try {
+			expect(client.getDefaultCollection()).andReturn(networkId);
+			expect(client.query(anyObject(SolrParams.class), eq(SolrRequest.METHOD.POST)))
+					.andAnswer(() -> searchFakeSolrIndex(networkId, (SolrParams) getCurrentArguments()[0]));
+			client.close();
+			expectLastCall();
+		} catch (SolrServerException | IOException e) {
+			throw new AssertionError(e);
+		}
+		replay(client);
+		solrClients.add(Map.entry(networkId, client));
+		return new SingleNetworkSolrIdxManager(client);
+	}
+
+	private static QueryResponse searchFakeSolrIndex(String networkId, SolrParams params) throws SolrServerException {
+		String query = params.get(CommonParams.Q);
+		solrQueries.add(query);
+		if (SOLR_DOWN_SEARCH_STRING.equals(query)) {
+			throw new SolrServerException(SOLR_DOWN_ERROR);
+		}
+		if (UNPARSABLE_SEARCH_STRING.equals(query)) {
+			throw new RemoteSolrException(SingleNetworkSolrIdxManager.DEFAULT_SOLR_URL + "/" + networkId, 400, SOLR_PARSE_ERROR, null);
+		}
+		SolrDocumentList documents = new SolrDocumentList();
+		for (String nodeId : SOLR_INDEX.getOrDefault(query, List.of())) {
+			SolrDocument document = new SolrDocument();
+			document.setField(SingleNetworkSolrIdxManager.ID, nodeId);
+			documents.add(document);
+		}
+		NamedList<Object> body = new NamedList<>();
+		body.add("response", documents);
+		QueryResponse response = new QueryResponse();
+		response.setResponse(body);
+		return response;
+	}
+
+	/** Checks that one index was opened, for the right network, queried once with the search string and closed. */
+	private static void assertSolrWasAskedOnce(String networkId, String searchString) {
+		assertEquals(1, solrClients.size(), "Solr indexes opened");
+		assertEquals(networkId, solrClients.get(0).getKey());
+		assertEquals(List.of(searchString), new ArrayList<>(solrQueries));
+		verify(solrClients.get(0).getValue());
+	}
+
+	// ---------------------------------------------------------------- helpers
+
+	private static void copyAspects(String fromNetworkId, String toNetworkId) throws IOException {
+		for (String aspectDir : List.of("aspects", "aspects_cx2")) {
+			Path from = Paths.get("src", "test", "resources", fromNetworkId, aspectDir);
+			Path to = Files.createDirectories(dataDir.resolve(toNetworkId).resolve(aspectDir));
+			try (Stream<Path> aspects = Files.list(from)) {
+				for (Path aspect : (Iterable<Path>) aspects::iterator) {
+					// Some aspects are links, as they are on an NDEx server. They are copied as links.
+					Files.copy(aspect, to.resolve(aspect.getFileName()), LinkOption.NOFOLLOW_LINKS);
+				}
+			}
+		}
+	}
+
+	private static int port(Server jetty) {
+		return ((ServerConnector) jetty.getConnectors()[0]).getLocalPort();
+	}
+
+	private static HttpResponse<String> get(String uri) throws IOException, InterruptedException {
+		HttpRequest request = HttpRequest.newBuilder(URI.create(uri)).timeout(Duration.ofSeconds(30)).GET().build();
+		return HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+	}
+
+	private static HttpResponse<String> post(String path, String body) throws IOException, InterruptedException {
+		HttpRequest request = HttpRequest.newBuilder(URI.create(baseUri + path)).timeout(Duration.ofSeconds(30))
+				.header("Content-Type", "application/json")
+				.POST(HttpRequest.BodyPublishers.ofString(body)).build();
+		return HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+	}
+
+	/** Runs a query that has more than one edge in its result on both endpoints of a network, in CX1 and CX2. */
+	private static List<HttpResponse<String>> queryAllEndpoints(String networkId) throws IOException, InterruptedException {
+		String neighborhood = "/network/" + networkId + "/query";
+		String interconnect = "/network/" + networkId + "/interconnectquery";
+		return List.of(
+				post(neighborhood, query("B", 1, List.of(B))),
+				post(neighborhood + "?outputCX2=true", query("B", 1, List.of(B))),
+				post(interconnect, query("A B", 2, List.of(A, B))),
+				post(interconnect + "?outputCX2=true", query("A B", 2, List.of(A, B))));
+	}
+
+	private static String query(String searchString, int depth, List<Long> nodeIds) throws JsonProcessingException {
+		return query(searchString, depth, nodeIds, 0, false);
+	}
+
+	/**
+	 * The request body, serialized from the same object as the NDEx server sends.
+	 * @param nodeIds the query nodes, or null to have the search string resolved by Solr.
+	 * @param edgeLimit the most edges the result may have, or 0 for no limit.
+	 */
+	private static String query(String searchString, int depth, List<Long> nodeIds, int edgeLimit,
+			boolean errorWhenLimitIsOver) throws JsonProcessingException {
+		SimplePathQuery query = new SimplePathQuery();
+		query.setSearchString(searchString);
+		query.setSearchDepth(depth);
+		query.setNodeIds(nodeIds);
+		query.setEdgeLimit(edgeLimit);
+		query.setErrorWhenLimitIsOver(errorWhenLimitIsOver);
+		return MAPPER.writeValueAsString(query);
+	}
+
+	/** The elements of an aspect, from all the fragments of the aspect in a CX1 or CX2 document. */
+	private static List<JsonNode> aspect(JsonNode cx, String aspectName) {
+		List<JsonNode> elements = new ArrayList<>();
+		for (JsonNode fragment : cx) {
+			for (JsonNode element : fragment.path(aspectName)) {
+				elements.add(element);
+			}
+		}
+		return elements;
+	}
+
+	private static Set<Long> ids(List<JsonNode> elements, String idField) {
+		Set<Long> ids = new TreeSet<>();
+		for (JsonNode element : elements) {
+			ids.add(element.get(idField).asLong());
+		}
+		return ids;
+	}
+
+	private static Set<Long> queryNodesCX1(JsonNode cx) {
+		Set<Long> nodeIds = new TreeSet<>();
+		for (JsonNode attribute : aspect(cx, "nodeAttributes")) {
+			if (attribute.path("n").asText().equals("querynode") && attribute.path("v").asText().equals("true"))
+				nodeIds.add(attribute.get("po").asLong());
+		}
+		return nodeIds;
+	}
+
+	private static Set<Long> queryNodesCX2(JsonNode cx) {
+		Set<Long> nodeIds = new TreeSet<>();
+		for (JsonNode node : aspect(cx, "nodes")) {
+			if (node.path("v").path("querynode").asBoolean())
+				nodeIds.add(node.get("id").asLong());
+		}
+		return nodeIds;
+	}
+
+	private static String networkAttributeCX1(JsonNode cx, String name) {
+		for (JsonNode attribute : aspect(cx, "networkAttributes")) {
+			if (attribute.path("n").asText().equals(name))
+				return attribute.path("v").asText();
+		}
+		return null;
+	}
+
+	/**
+	 * The status that ends a CX document. It is wrapped in a status aspect, except when
+	 * the CX2 writer reports an error, which it writes as a bare object.
+	 */
+	private static JsonNode status(JsonNode cx) {
+		JsonNode last = cx.get(cx.size() - 1);
+		return last.has("status") ? last.get("status").get(0) : last;
+	}
+
+	private static void assertSuccess(JsonNode cx) {
+		assertTrue(status(cx).path("success").asBoolean(), () -> "Expected a successful status but the result ends with " + cx.get(cx.size() - 1));
+	}
+
+	/** The limit is reported in the status of the CX, under a 200, and the result has no nodes. */
+	private static void assertEdgeLimitError(HttpResponse<String> response, String idField) throws JsonProcessingException {
+		assertEquals(200, response.statusCode());
+		assertJsonContentType(response);
+		JsonNode cx = MAPPER.readTree(response.body());
+		JsonNode status = status(cx);
+		assertTrue(status.has("success"), () -> "Expected a status but the result ends with " + status);
+		assertFalse(status.path("success").asBoolean());
+		assertEquals(EDGE_LIMIT_EXCEEDED, status.path("error").asText());
+		assertEquals(Set.of(), ids(aspect(cx, "nodes"), idField));
+	}
+
+	private static void assertResultCutShort(HttpResponse<String> response) {
+		assertEquals(200, response.statusCode());
+		assertJsonContentType(response);
+		String body = response.body();
+		assertTrue(body.contains("\"edges\":["), () -> "Expected the edges to have been written before the failure: " + body);
+		assertFalse(body.contains("\"success\""), () -> "A result that is cut short must not end with a status: " + body);
+		assertThrows(JsonProcessingException.class, () -> MAPPER.readTree(body));
+	}
+
+	/** Checks an error response in the NDEx error format, which is what the NDEx server reads the message from. */
+	private static void assertErrorObject(HttpResponse<String> response, int status, String message) throws JsonProcessingException {
+		assertEquals(status, response.statusCode(), () -> response.uri().toString());
+		assertJsonContentType(response);
+		JsonNode error = MAPPER.readTree(response.body());
+		assertEquals("NDEx_Exception", error.path("errorCode").asText(), () -> response.uri().toString());
+		assertEquals(message, error.path("message").asText(), () -> response.uri().toString());
+	}
+
+	private static void assertJsonContentType(HttpResponse<String> response) {
+		String contentType = response.headers().firstValue("Content-Type").orElse("");
+		assertTrue(contentType.startsWith("application/json"), "Content-Type: " + contentType);
+	}
+
+	private static void assertNoCoordinates(JsonNode cx2) {
+		for (JsonNode node : aspect(cx2, "nodes")) {
+			assertFalse(node.has("x") || node.has("y") || node.has("z"), () -> "Unexpected coordinates in " + node);
+		}
 	}
 }
