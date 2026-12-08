@@ -4,6 +4,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.time.Duration;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -13,6 +14,7 @@ import java.util.UUID;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -40,6 +42,8 @@ public class NetworkQueryManagerTest {
 	public static UUID NETWORK_ID = UUID.fromString("5d186918-4dfd-11ef-a7fd-005056ae23aa");
 	/** Same nodes and edges as NETWORK_ID, plus nodeSupports and supports aspects (CX2 only). */
 	public static UUID NODE_SUPPORTS_NETWORK_ID = UUID.fromString("103790ba-e883-47b0-a980-d7e18271dc2a");
+	/** Same nodes and edges as NETWORK_ID, but the nodes already have querynode and querynode(1) attributes (CX2 only). */
+	public static UUID QUERYNODE_ATTRS_NETWORK_ID = UUID.fromString("bfd99378-850a-4709-b432-f47c99b3c44d");
     
     @BeforeAll
     public static void setUp() {
@@ -422,6 +426,37 @@ public class NetworkQueryManagerTest {
 					support.getElementObject().get("text"));
 		}
 		assertEquals(Map.of(1L, "support for B", 2L, "support for A"), supportTextById);
+	}
+
+	/**
+	 * The network already declares the node attributes querynode and querynode(1),
+	 * which is what a saved result of querying a saved query result looks like.
+	 * The existing querynode attribute must be renamed to the next free name,
+	 * querynode(2), and the query must finish.
+	 */
+	@Test
+	public void testNeighbourHoodQueryCX2RenamesQuerynodeToNextFreeName() throws IOException {
+		SimplePathQuery pathQuery = new SimplePathQuery();
+		pathQuery.setSearchDepth(1);
+		pathQuery.setSearchString("B");
+
+		NetworkQueryManager query = new NetworkQueryManager(QUERYNODE_ATTRS_NETWORK_ID, pathQuery);
+		ByteArrayOutputStream bos = new ByteArrayOutputStream();
+		HashSet<Long> nodeIds = new HashSet<>();
+		nodeIds.add(157L);
+		assertTimeoutPreemptively(Duration.ofSeconds(10),
+				() -> query.neighbourhoodQueryCX2(bos, nodeIds, true, true),
+				"the query did not finish");
+
+		Cx2Network net = new Cx2Network(new ByteArrayInputStream(bos.toByteArray()));
+
+		assertEquals(Set.of("name", "querynode", "querynode(1)", "querynode(2)"),
+				net.getAttributeDeclarations().getAttributesInAspect(CxNode.ASPECT_NAME).keySet());
+
+		Map<String, Object> queryNodeAttrs = net.getNodes().get(157L).getAttributes();
+		assertEquals(Boolean.TRUE, queryNodeAttrs.get("querynode"));
+		assertEquals("the old querynode value should move to querynode(2)",
+				Boolean.TRUE, queryNodeAttrs.get("querynode(2)"));
 	}
 
 	private static Set<Long> toLongSet(Object jsonArray) {
