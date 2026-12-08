@@ -117,7 +117,7 @@ whether the query succeeded. **Always check the last element of the document.**
 | Network name | `<Type> query result on network - <original name>` | `<Type> query on network - <original name>` |
 | `prov:wasDerivedFrom` network attribute | The id of the queried network | Same |
 | `prov:wasGeneratedBy` network attribute | For example `NDEx Neighborhood Query/v1.1 (Depth=1; Query terms="...")` | Same pattern |
-| `querynode` node attribute, `true` on the query nodes | All query types | `/query` only; not set by direct or interconnect queries |
+| `querynode` node attribute, `true` on the query nodes | All query types | All query types |
 | `EdgeLimitExceeded` network attribute, when the result was truncated | String `"true"` | Boolean `true` |
 | `NDEx_Query_Comments` network attribute, when an existing `querynode` attribute was renamed | Present | Present |
 
@@ -128,7 +128,9 @@ so that it does not clash with the one the service adds:
 
 - CX1: existing `querynode` attributes with the boolean value `true` are renamed
   to `_querynode`.
-- CX2: the existing `querynode` attribute is renamed to `querynode(1)`.
+- CX2: the existing `querynode` attribute is renamed to `querynode(1)`, or to
+  the next free number if that name is taken. Values a node already had move to
+  the new name.
 
 ### What is copied from the queried network
 
@@ -235,7 +237,6 @@ They are documented here so the reference matches the service.
 - **Failures during streaming are not reported.** A missing network or an
   exception in the middle of a query produces a `200` with an empty or
   incomplete body.
-- **Query nodes are not flagged in CX2 direct and interconnect results.**
 - **No CORS headers are sent.** The service cannot be called directly from a
   browser on another origin.
 - **A debug endpoint is exposed.** `POST /mytest` prints the request body to
