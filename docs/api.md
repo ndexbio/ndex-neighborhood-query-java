@@ -37,7 +37,11 @@ Returns the part of a network around a set of query nodes.
 |---|---|---|---|---|
 | `networkId` | path | UUID | required | The network to query |
 | `outputCX2` | query | boolean | `false` | Return CX2 instead of CX1 |
-| `perserveCoordinates` | query | boolean | `false` | Keep node coordinates in CX2 output. Note the spelling; see [Known issues](#known-issues) |
+| `preserveCoordinates` | query | boolean | `false` | Keep node coordinates in CX2 output |
+
+The misspelled name `perserveCoordinates` is also accepted, because older
+callers send it. Coordinates are kept when either name is `true`. New callers
+should use `preserveCoordinates`.
 
 The body is a [query object](#query-object). `directOnly` selects the query type:
 
@@ -55,6 +59,8 @@ Returns the connections among a set of query nodes.
 | `networkId` | path | UUID | required | The network to query |
 | `outputCX2` | query | boolean | `false` | Return CX2 instead of CX1 |
 | `preserveCoordinates` | query | boolean | `false` | Keep node coordinates in CX2 output |
+
+Like `/query`, this endpoint also accepts the old name `perserveCoordinates`.
 
 The body is a [query object](#query-object). `searchDepth` selects the query type:
 
@@ -224,9 +230,6 @@ only to B, so it is left out.
 These are behaviours of the current version that a client has to work around.
 They are documented here so the reference matches the service.
 
-- **Coordinates parameter spelling.** `/query` reads `perserveCoordinates`;
-  `/interconnectquery` reads `preserveCoordinates`. The correctly spelled name
-  is silently ignored by `/query`.
 - **Empty results are always CX1.** A query that matches no starting nodes
   returns an empty CX1 network even when `outputCX2=true`.
 - **Client errors are reported as `500`.** An invalid network id, a missing
