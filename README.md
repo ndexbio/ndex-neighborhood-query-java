@@ -52,9 +52,16 @@ The above commands will create a jar file under **target/** named
 mkdir logs
 java -jar NDExQuery-<VERSION>.jar 
 ```
-Above will start the service and utilize [Solr][solr] running
-at ``http://localhost:8284``. The port can be overridden by
-passing `-Dndex.port=XXXX` on command line
+Above will start the service at ``http://localhost:8284``. It uses
+[Solr][solr] running at ``http://localhost:8983/solr`` and reads network
+data from ``/opt/ndex/data/``.
+
+The port and the data directory can be overridden with system properties,
+which must come before `-jar` on the command line:
+
+```Bash
+java -Dndex.queryport=XXXX -Dndex.fileRepoPrefix=/path/to/data/ -jar NDExQuery-<VERSION>.jar
+```
 
 To check service is running call: 
 
