@@ -4,11 +4,14 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -16,11 +19,14 @@ import org.junit.jupiter.api.Test;
 import org.ndexbio.cx2.aspect.element.core.Cx2Network;
 import org.ndexbio.cx2.aspect.element.core.CxEdge;
 import org.ndexbio.cx2.aspect.element.core.CxNode;
+import org.ndexbio.cx2.aspect.element.core.CxOpaqueAspectElement;
 import org.ndexbio.cxio.aspects.datamodels.EdgesElement;
 import org.ndexbio.cxio.aspects.datamodels.NetworkAttributesElement;
 import org.ndexbio.cxio.aspects.datamodels.NodesElement;
 import org.ndexbio.cxio.core.readers.NiceCXNetworkReader;
 import org.ndexbio.model.cx.NiceCXNetwork;
+import org.ndexbio.model.cx.NodeSupportLinksElement;
+import org.ndexbio.model.cx.SupportElement;
 import org.ndexbio.model.exceptions.NdexException;
 import org.ndexbio.model.object.SimplePathQuery;
 
@@ -32,6 +38,8 @@ public class NetworkQueryManagerTest {
 	
 	public static String ORIG_PATH_PREFIX = "/opt/ndex/data/";
 	public static UUID NETWORK_ID = UUID.fromString("5d186918-4dfd-11ef-a7fd-005056ae23aa");
+	/** Same nodes and edges as NETWORK_ID, plus nodeSupports and supports aspects (CX2 only). */
+	public static UUID NODE_SUPPORTS_NETWORK_ID = UUID.fromString("103790ba-e883-47b0-a980-d7e18271dc2a");
     
     @BeforeAll
     public static void setUp() {
@@ -371,6 +379,57 @@ public class NetworkQueryManagerTest {
 		assertEquals(edges.get(169L).getTarget(), (Long)159L);
 		assertEquals(edges.get(169L).getInteraction(net.getAttributeDeclarations().getAttributesInAspect(CxEdge.ASPECT_NAME)), "interacts with");
 		
+	}
+	
+
+	/**
+	 * Node B (157), A (165) and D (161) each link to their own support. A 1-step
+	 * neighborhood query on B returns every node except D, so the result must keep
+	 * the links and supports of B and A and drop those of D.
+	 */
+	@Test
+	public void testNeighbourHoodQueryCX2KeepsNodeSupports() throws IOException, NdexException {
+		SimplePathQuery pathQuery = new SimplePathQuery();
+		pathQuery.setSearchDepth(1);
+		pathQuery.setSearchString("B");
+
+		NetworkQueryManager query = new NetworkQueryManager(NODE_SUPPORTS_NETWORK_ID, pathQuery);
+		ByteArrayOutputStream bos = new ByteArrayOutputStream();
+		HashSet<Long> nodeIds = new HashSet<>();
+		nodeIds.add(157L);
+		query.neighbourhoodQueryCX2(bos, nodeIds, true, true);
+
+		Cx2Network net = new Cx2Network(new ByteArrayInputStream(bos.toByteArray()));
+
+		assertEquals(Set.of(155L, 157L, 159L, 163L, 165L), net.getNodes().keySet());
+
+		Collection<CxOpaqueAspectElement> links = net.getOpaqueAspects().get(NodeSupportLinksElement.ASPECT_NAME);
+		assertNotNull("nodeSupports aspect is missing from the query result", links);
+		Map<Long, Set<Long>> supportIdsByNode = new HashMap<>();
+		for (CxOpaqueAspectElement link : links) {
+			Set<Long> supportIds = toLongSet(link.getElementObject().get("supports"));
+			for (Long nodeId : toLongSet(link.getElementObject().get("po"))) {
+				supportIdsByNode.computeIfAbsent(nodeId, k -> new HashSet<>()).addAll(supportIds);
+			}
+		}
+		assertEquals(Map.of(157L, Set.of(1L), 165L, Set.of(2L)), supportIdsByNode);
+
+		Collection<CxOpaqueAspectElement> supports = net.getOpaqueAspects().get(SupportElement.ASPECT_NAME);
+		assertNotNull("supports aspect is missing from the query result", supports);
+		Map<Long, Object> supportTextById = new HashMap<>();
+		for (CxOpaqueAspectElement support : supports) {
+			supportTextById.put(((Number) support.getElementObject().get("@id")).longValue(),
+					support.getElementObject().get("text"));
+		}
+		assertEquals(Map.of(1L, "support for B", 2L, "support for A"), supportTextById);
+	}
+
+	private static Set<Long> toLongSet(Object jsonArray) {
+		Set<Long> result = new HashSet<>();
+		for (Object o : (Collection<?>) jsonArray) {
+			result.add(((Number) o).longValue());
+		}
+		return result;
 	}
 	
 }

@@ -1374,7 +1374,7 @@ public class NetworkQueryManager {
 			NodeSupportLinksElement worker = new NodeSupportLinksElement();
 			writer.startAspectFragment(NodeSupportLinksElement.ASPECT_NAME);
 			try (AspectIterator<NodeSupportLinksElement> ei = new AspectIterator<>(
-					pathPrefix + netId + "/spects_cx2/" + NodeSupportLinksElement.ASPECT_NAME, NodeSupportLinksElement.class)) {
+					pathPrefix + netId + "/aspects_cx2/" + NodeSupportLinksElement.ASPECT_NAME, NodeSupportLinksElement.class)) {
 					while (ei.hasNext()) {
 						NodeSupportLinksElement ft = ei.next();
 						for ( Long nid : ft.getSourceIds()) {
