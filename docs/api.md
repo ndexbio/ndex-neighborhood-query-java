@@ -39,10 +39,6 @@ Returns the part of a network around a set of query nodes.
 | `outputCX2` | query | boolean | `false` | Return CX2 instead of CX1 |
 | `preserveCoordinates` | query | boolean | `false` | Keep node coordinates in CX2 output |
 
-The misspelled name `perserveCoordinates` is also accepted, because older
-callers send it. Coordinates are kept when either name is `true`. New callers
-should use `preserveCoordinates`.
-
 The body is a [query object](#query-object). `directOnly` selects the query type:
 
 | `directOnly` | Query type | Nodes returned | Edges returned |
@@ -59,8 +55,6 @@ Returns the connections among a set of query nodes.
 | `networkId` | path | UUID | required | The network to query |
 | `outputCX2` | query | boolean | `false` | Return CX2 instead of CX1 |
 | `preserveCoordinates` | query | boolean | `false` | Keep node coordinates in CX2 output |
-
-Like `/query`, this endpoint also accepts the old name `perserveCoordinates`.
 
 The body is a [query object](#query-object). `searchDepth` selects the query type:
 

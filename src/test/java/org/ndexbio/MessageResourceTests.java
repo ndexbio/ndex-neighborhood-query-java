@@ -47,19 +47,13 @@ public class MessageResourceTests {
 	}
 
 	/**
-	 * Both query endpoints must keep node coordinates in CX2 output when asked to,
-	 * under the correct parameter name and under the misspelled name that older
-	 * callers send.
+	 * Both query endpoints must keep node coordinates in CX2 output when
+	 * preserveCoordinates=true.
 	 */
-	@ParameterizedTest(name = "{0}?{1}=true keeps coordinates")
-	@CsvSource({
-		"query, preserveCoordinates",
-		"query, perserveCoordinates",
-		"interconnectquery, preserveCoordinates",
-		"interconnectquery, perserveCoordinates"
-	})
-	public void testCoordinatesKeptWhenRequested(String endpoint, String parameter) throws Exception {
-		CxNode node = queryCX2(endpoint, "&" + parameter + "=true").getNodes().get(NODE_B);
+	@ParameterizedTest(name = "{0}?preserveCoordinates=true keeps coordinates")
+	@CsvSource({ "query", "interconnectquery" })
+	public void testCoordinatesKeptWhenRequested(String endpoint) throws Exception {
+		CxNode node = queryCX2(endpoint, "&preserveCoordinates=true").getNodes().get(NODE_B);
 
 		assertNotNull(node.getX(), "x coordinate");
 		assertNotNull(node.getY(), "y coordinate");
@@ -76,15 +70,10 @@ public class MessageResourceTests {
 		assertNull(node.getY(), "y coordinate");
 	}
 
-	@ParameterizedTest(name = "{0}?{1}=false removes coordinates")
-	@CsvSource({
-		"query, preserveCoordinates",
-		"query, perserveCoordinates",
-		"interconnectquery, preserveCoordinates",
-		"interconnectquery, perserveCoordinates"
-	})
-	public void testCoordinatesRemovedWhenParameterIsFalse(String endpoint, String parameter) throws Exception {
-		CxNode node = queryCX2(endpoint, "&" + parameter + "=false").getNodes().get(NODE_B);
+	@ParameterizedTest(name = "{0}?preserveCoordinates=false removes coordinates")
+	@CsvSource({ "query", "interconnectquery" })
+	public void testCoordinatesRemovedWhenParameterIsFalse(String endpoint) throws Exception {
+		CxNode node = queryCX2(endpoint, "&preserveCoordinates=false").getNodes().get(NODE_B);
 
 		assertNull(node.getX(), "x coordinate");
 		assertNull(node.getY(), "y coordinate");

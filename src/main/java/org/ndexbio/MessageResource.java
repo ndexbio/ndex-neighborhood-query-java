@@ -81,8 +81,6 @@ public class MessageResource {
 			@PathParam("networkId") final String networkIdStr,
 			@DefaultValue("false") @QueryParam("outputCX2") boolean outputCX2,
 			@DefaultValue("false") @QueryParam("preserveCoordinates") boolean preserveCoordinates,
-			// misspelled name of preserveCoordinates, still sent by older callers
-			@DefaultValue("false") @QueryParam("perserveCoordinates") boolean perserveCoordinates,
 			final SimplePathQuery queryParameters
 			) throws SolrServerException, IOException, NdexException {
 		
@@ -109,8 +107,7 @@ public class MessageResource {
 			throw new NdexException("IOExcetion when creating the piped output stream: "+ e.getMessage());
 		}
 		
-		new InterConnectQueryWriterThread(out,networkId,queryParameters,nodeIds, outputCX2,
-				preserveCoordinates || perserveCoordinates).start();
+		new InterConnectQueryWriterThread(out,networkId,queryParameters,nodeIds, outputCX2, preserveCoordinates).start();
 		//setZipFlag();
 		return Response.ok().type(MediaType.APPLICATION_JSON_TYPE).entity(in).build();
 		
@@ -183,8 +180,6 @@ public class MessageResource {
 				@PathParam("networkId") final String networkIdStr,
 				@DefaultValue("false") @QueryParam("outputCX2") boolean outputCX2,
 				@DefaultValue("false") @QueryParam("preserveCoordinates") boolean preserveCoordinates,
-				// misspelled name of preserveCoordinates, still sent by older callers
-				@DefaultValue("false") @QueryParam("perserveCoordinates") boolean perserveCoordinates,
 				final SimplePathQuery queryParameters
 				) throws SolrServerException, IOException, NdexException {
 			
@@ -211,8 +206,7 @@ public class MessageResource {
 				throw new NdexException("IOExcetion when creating the piped output stream: "+ e.getMessage());
 			}
 			
-			new CXNetworkQueryWriterThread(out,networkId,queryParameters,nodeIds, outputCX2,
-					preserveCoordinates || perserveCoordinates).start();
+			new CXNetworkQueryWriterThread(out,networkId,queryParameters,nodeIds, outputCX2, preserveCoordinates).start();
 			//setZipFlag();
 			return Response.ok().type(MediaType.APPLICATION_JSON_TYPE).entity(in).build();
 			
