@@ -1055,14 +1055,7 @@ public class NetworkQueryManager {
 			while (ei.hasNext()) {
 				CxNode node = ei.next();
 				if (nodeIds.contains(Long.valueOf(node.getId()))) {
-					if ( queryNodeIds.contains(node.getId())) {
-						Map<String,Object> attrs = node.getAttributes();
-					    if (newQueryNodeAttr !=null ) {   // rename querynode to a new attribute name
-					    		Object v = node.getAttributes().remove(queryNode) ;
-					    		attrs.put(newQueryNodeAttr, v);
-					    }
-					    attrs.put(queryNode, true);
-					}
+					flagQueryNode(node, queryNodeIds.contains(node.getId()), newQueryNodeAttr);
 					if(!preserveNodeCoordinates)
 						node.removeCoordinates();
 					writer.writeElementInFragment(node);
@@ -1167,6 +1160,25 @@ public class NetworkQueryManager {
 		nodeAttrs.put(queryNode, new DeclarationEntry(ATTRIBUTE_DATA_TYPE.BOOLEAN,Boolean.FALSE,null));
 	
         return newQueryNodeAttr;
+	}
+	
+	/**
+	 * Prepares the querynode attribute of a node in a CX2 query result. 
+	 * If the parent network already had a querynode attribute, the node's old value is moved to the 
+	 * attribute's new name, so that it is not mistaken for the flag of the current query. 
+	 * The node is then flagged if it is one of the current query nodes.
+	 * @param node a node in the query result.
+	 * @param isQueryNode whether the node is one of the query nodes of the current query.
+	 * @param newQueryNodeAttr the new name of the parent network's querynode attribute, or null if the 
+	 *        parent network has no such attribute.
+	 */
+	private static void flagQueryNode(CxNode node, boolean isQueryNode, String newQueryNodeAttr) {
+		Map<String,Object> attrs = node.getAttributes();
+		if (newQueryNodeAttr != null && attrs.containsKey(queryNode)) {
+			attrs.put(newQueryNodeAttr, attrs.remove(queryNode));
+		}
+		if (isQueryNode)
+			attrs.put(queryNode, Boolean.TRUE);
 	}
 	
 	private CxNetworkAttribute prepareNetworkAttributesAndWriteOutDeclaration(CxAttributeDeclaration decl, 
@@ -1474,6 +1486,7 @@ public class NetworkQueryManager {
 				while (ei.hasNext()) {
 					CxNode node = ei.next();
 					if (nodeIds.contains(Long.valueOf(node.getId()))) {
+						flagQueryNode(node, true, newQueryNodeAttr);
 						if ( !preserveNodeCoordinates)
 							node.removeCoordinates();
 						writer.writeElementInFragment(node);
@@ -1713,6 +1726,7 @@ public class NetworkQueryManager {
 			while (ei.hasNext()) {
 				CxNode node = ei.next();
 				if (finalNodes.contains(Long.valueOf(node.getId()))) {
+					flagQueryNode(node, nodeIds.contains(node.getId()), newQueryNodeAttr);
 					if ( !preserveNodeCoordinates)
 						node.removeCoordinates();
 					writer.writeElementInFragment(node);

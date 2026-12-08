@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
@@ -457,6 +458,102 @@ public class NetworkQueryManagerTest {
 		assertEquals(Boolean.TRUE, queryNodeAttrs.get("querynode"));
 		assertEquals("the old querynode value should move to querynode(2)",
 				Boolean.TRUE, queryNodeAttrs.get("querynode(2)"));
+	}
+
+	/**
+	 * A direct query returns only the query nodes, so every node must be flagged.
+	 */
+	@Test
+	public void testDirectQueryCX2FlagsQueryNodes() throws IOException, NdexException {
+		Cx2Network net = runInterConnectQueryCX2(NETWORK_ID, 1, 165L, 157L);
+
+		assertEquals(Set.of(157L, 165L), net.getNodes().keySet());
+		assertEquals(Set.of(157L, 165L), flaggedNodeIds(net));
+	}
+
+	/**
+	 * A and B are the query nodes; C and F link them. Only A and B must be flagged.
+	 */
+	@Test
+	public void testInterConnectQueryCX2FlagsOnlyQueryNodes() throws IOException, NdexException {
+		Cx2Network net = runInterConnectQueryCX2(NETWORK_ID, 2, 165L, 157L);
+
+		assertEquals(Set.of(157L, 159L, 163L, 165L), net.getNodes().keySet());
+		assertEquals(Set.of(157L, 165L), flaggedNodeIds(net));
+	}
+
+	/**
+	 * In this network B already has querynode=true and the name querynode(1) is taken,
+	 * so the old attribute is renamed to querynode(2). B is a query node here: it keeps
+	 * its old value under the new name and is flagged again. A has no old value and
+	 * must not get an empty one.
+	 */
+	@Test
+	public void testDirectQueryCX2RenamesExistingQuerynodeAttribute() throws IOException, NdexException {
+		Cx2Network net = runInterConnectQueryCX2(QUERYNODE_ATTRS_NETWORK_ID, 1, 165L, 157L);
+
+		assertEquals(Set.of(157L, 165L), flaggedNodeIds(net));
+		assertEquals(Boolean.TRUE, net.getNodes().get(157L).getAttributes().get("querynode(2)"));
+		assertFalse(net.getNodes().get(165L).getAttributes().containsKey("querynode(2)"));
+	}
+
+	/**
+	 * A and F are the query nodes; B and C link them. B has querynode=true from an
+	 * earlier query but is not a query node now: its old value must move to
+	 * querynode(2) and it must not be flagged.
+	 */
+	@Test
+	public void testInterConnectQueryCX2DoesNotFlagNodeWithOldQuerynodeValue() throws IOException, NdexException {
+		Cx2Network net = runInterConnectQueryCX2(QUERYNODE_ATTRS_NETWORK_ID, 2, 165L, 159L);
+
+		assertEquals(Set.of(157L, 159L, 163L, 165L), net.getNodes().keySet());
+		assertEquals(Set.of(159L, 165L), flaggedNodeIds(net));
+		assertEquals(Boolean.TRUE, net.getNodes().get(157L).getAttributes().get("querynode(2)"));
+		assertEquals(Boolean.TRUE, net.getNodes().get(163L).getAttributes().get("querynode(1)"));
+	}
+
+	/**
+	 * Same situation for a neighborhood query: A is the query node, and its neighbor B
+	 * has querynode=true from an earlier query.
+	 */
+	@Test
+	public void testNeighbourHoodQueryCX2DoesNotFlagNodeWithOldQuerynodeValue() throws IOException, NdexException {
+		SimplePathQuery pathQuery = new SimplePathQuery();
+		pathQuery.setSearchDepth(1);
+
+		NetworkQueryManager query = new NetworkQueryManager(QUERYNODE_ATTRS_NETWORK_ID, pathQuery);
+		ByteArrayOutputStream bos = new ByteArrayOutputStream();
+		HashSet<Long> nodeIds = new HashSet<>();
+		nodeIds.add(165L);
+		query.neighbourhoodQueryCX2(bos, nodeIds, true, true);
+		Cx2Network net = new Cx2Network(new ByteArrayInputStream(bos.toByteArray()));
+
+		assertEquals(Set.of(157L, 159L, 163L, 165L), net.getNodes().keySet());
+		assertEquals(Set.of(165L), flaggedNodeIds(net));
+		assertEquals(Boolean.TRUE, net.getNodes().get(157L).getAttributes().get("querynode(2)"));
+		assertFalse(net.getNodes().get(165L).getAttributes().containsKey("querynode(2)"));
+	}
+
+	private static Cx2Network runInterConnectQueryCX2(UUID networkId, int depth, Long... queryNodeIds)
+			throws IOException, NdexException {
+		SimplePathQuery pathQuery = new SimplePathQuery();
+		pathQuery.setSearchDepth(depth);
+
+		NetworkQueryManager query = new NetworkQueryManager(networkId, pathQuery);
+		ByteArrayOutputStream bos = new ByteArrayOutputStream();
+		query.interConnectQueryCX2(bos, new HashSet<>(Set.of(queryNodeIds)), true);
+		return new Cx2Network(new ByteArrayInputStream(bos.toByteArray()));
+	}
+
+	/** Ids of the nodes whose querynode attribute is true. */
+	private static Set<Long> flaggedNodeIds(Cx2Network net) {
+		Set<Long> result = new HashSet<>();
+		for (CxNode node : net.getNodes().values()) {
+			if (Boolean.TRUE.equals(node.getAttributes().get("querynode"))) {
+				result.add(node.getId());
+			}
+		}
+		return result;
 	}
 
 	private static Set<Long> toLongSet(Object jsonArray) {
