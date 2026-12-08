@@ -134,6 +134,4 @@ Development happens on the `develop` branch; open pull requests against it.
 
 ## License
 
-This repository does not have a `LICENSE` file yet. Some source files carry a
-BSD 3-Clause license header (copyright The Regents of the University of
-California and The Cytoscape Consortium).
+BSD 3-Clause. See [LICENSE](LICENSE).
