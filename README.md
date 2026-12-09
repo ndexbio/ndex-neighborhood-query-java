@@ -128,7 +128,8 @@ See the [API reference](docs/api.md) for all parameters.
 | Set the version | `mvn versions:set` | `make updateversion` |
 
 Pull requests are built and tested by GitHub Actions
-(`.github/workflows/ci.yml`), which runs `mvn verify`.
+(`.github/workflows/ci.yml`), which runs `mvn verify`. The same build runs
+after every merge into `develop` or `master`.
 
 Development happens on the `develop` branch; open pull requests against it.
 
