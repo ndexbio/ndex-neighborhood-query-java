@@ -218,7 +218,7 @@ Note that the CX2 error element is not wrapped in `"status"`.
 | Situation | HTTP status | Body |
 |---|---|---|
 | Request body is not valid JSON | `400` | Plain text: `Not able to deserialize data provided.` |
-| Solr rejects the search string | `400` | [Error object](#error-object) (not exercised in the recorded run; taken from the code) |
+| Solr rejects the search string | `400` | [Error object](#error-object), with the error code `NDEx_Bad_Request_Exception` and Solr's message |
 | `networkId` is not a UUID | `500` | Error object |
 | Request body is missing | `500` | Error object |
 | `searchString` is used and Solr cannot be reached | `500` | Error object |

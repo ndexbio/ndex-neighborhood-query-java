@@ -42,6 +42,36 @@ public class MessageResource {
 	
 	public static Logger logger = LoggerFactory.getLogger("MessageResource");
 
+	/**
+	 * Opens the Solr index of a network. This is how the resource gets to Solr, so that 
+	 * the queries which take a search string can be tested without a running Solr server.
+	 */
+	@FunctionalInterface
+	public interface SolrIdxManagerFactory {
+		/**
+		 * @param networkId the UUID of the network, which is also the name of its Solr collection.
+		 * @return a manager for the index of that network. The caller closes it.
+		 */
+		SingleNetworkSolrIdxManager open(String networkId);
+	}
+
+	private final SolrIdxManagerFactory solrIdxManagerFactory;
+
+	/**
+	 * Creates a resource that looks up search strings in the Solr server at 
+	 * {@link SingleNetworkSolrIdxManager#DEFAULT_SOLR_URL}.
+	 */
+	public MessageResource() {
+		this(SingleNetworkSolrIdxManager::new);
+	}
+
+	/**
+	 * @param solrIdxManagerFactory opens the Solr index used to resolve a search string to node ids.
+	 */
+	public MessageResource(SolrIdxManagerFactory solrIdxManagerFactory) {
+		this.solrIdxManagerFactory = solrIdxManagerFactory;
+	}
+
   @SuppressWarnings("static-method")
   @GET
   @Path("/status")
@@ -114,10 +144,10 @@ public class MessageResource {
 
 	}
 	
-	private static Set<Long>  findStartingNodeIds (String networkIdStr, String searchString) throws SolrServerException, IOException, NdexException {
+	private Set<Long>  findStartingNodeIds (String networkIdStr, String searchString) throws SolrServerException, IOException, NdexException {
 		Set<Long> nodeIds = new TreeSet<>();
 
-		try (SingleNetworkSolrIdxManager idxr = new SingleNetworkSolrIdxManager(networkIdStr)) {
+		try (SingleNetworkSolrIdxManager idxr = solrIdxManagerFactory.open(networkIdStr)) {
 			SolrDocumentList r = idxr.getNodeIdsByQuery(SearchUtilities.preprocessSearchTerm(searchString), 1000000);
 			for (SolrDocument d : r) {
 				Object f = d.getFieldValue("id");

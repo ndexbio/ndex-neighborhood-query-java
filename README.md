@@ -127,6 +127,10 @@ See the [API reference](docs/api.md) for all parameters.
 | Build and install | `mvn clean install` | `make install` |
 | Set the version | `mvn versions:set` | `make updateversion` |
 
+The tests need no external services. `MessageResourceTests` calls the REST
+endpoints over HTTP: it starts the embedded server on a free port, reads the
+test networks in `src/test/resources` and replaces Solr with a fake.
+
 Pull requests are built and tested by GitHub Actions
 (`.github/workflows/ci.yml`), which runs `mvn verify`.
 
