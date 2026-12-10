@@ -1,0 +1,42 @@
+[
+{"numberVerification":[{"longNumber":281474976710655}]},
+{"metaData":[
+ {"consistencyGroup":1,"name":"edgeAttributes","version":"1.0"},
+ {"consistencyGroup":1,"name":"edges","version":"1.0"},
+ {"consistencyGroup":1,"name":"networkAttributes","version":"1.0"},
+ {"name":"nodeAttributes","version":"1.0"},
+ {"consistencyGroup":1,"name":"nodes","version":"1.0"}
+]},
+{"edgeAttributes":[
+ {"d":"string","n":"name","po":107,"v":"S (interacts with) T"},
+ {"d":"string","n":"name","po":108,"v":"T (interacts with) U"},
+ {"d":"string","n":"name","po":113,"v":"T (interacts with) V"}
+]},
+{"edges":[
+ {"@id":107,"i":"interacts with","s":4,"t":5},
+ {"@id":108,"i":"interacts with","s":5,"t":6},
+ {"@id":113,"i":"interacts with","s":5,"t":7}
+]},
+{"networkAttributes":[
+ {"d":"string","n":"name","v":"Adjacent  query result on network - TraversalCases"},
+ {"d":"string","n":"prov:wasDerivedFrom","v":"2f3cc7a5-748c-43b3-86f0-1935f95a1d22"},
+ {"d":"string","n":"prov:wasGeneratedBy","v":"NDEx Adjacent Query/v1.1 (Depth=2; Query terms=\"U\")"}
+]},
+{"nodeAttributes":[
+ {"d":"boolean","n":"querynode","po":6,"v":"true"}
+]},
+{"nodes":[
+ {"@id":4,"n":"S"},
+ {"@id":5,"n":"T"},
+ {"@id":6,"n":"U"},
+ {"@id":7,"n":"V"}
+]},
+{"metaData":[
+ {"elementCount":3,"name":"edgeAttributes","version":"1.0"},
+ {"elementCount":3,"idCounter":113,"name":"edges","version":"1.0"},
+ {"elementCount":3,"name":"networkAttributes","version":"1.0"},
+ {"elementCount":1,"name":"nodeAttributes","version":"1.0"},
+ {"elementCount":4,"idCounter":7,"name":"nodes","version":"1.0"}
+]},
+{"status":[{"error":"","success":true}]}
+]

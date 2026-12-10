@@ -1,0 +1,23 @@
+[
+{"CXVersion":"2.0","hasFragments":true},
+{"metaData":[
+ {"name":"attributeDeclarations"},
+ {"name":"edges"},
+ {"name":"networkAttributes"},
+ {"name":"nodes"}
+]},
+{"attributeDeclarations":[
+ {"edges":{"interaction":{"a":"i","d":"string"},"name":{"d":"string"}},"networkAttributes":{"EdgeLimitExceeded":{"d":"boolean"},"name":{"d":"string"},"prov:wasDerivedFrom":{"d":"string"},"prov:wasGeneratedBy":{"d":"string"}},"nodes":{"name":{"a":"n","d":"string"},"querynode":{"d":"boolean","v":false}}}
+]},
+{"edges":[
+ {"id":109,"s":1,"t":1,"v":{"i":"interacts with","name":"Q1 (interacts with) Q1"}}
+]},
+{"networkAttributes":[
+ {"name":"Interconnect query on network - TraversalCases","prov:wasDerivedFrom":"2f3cc7a5-748c-43b3-86f0-1935f95a1d22","prov:wasGeneratedBy":"NDEx Interconnect Query/v1.1 (Depth=2; Query terms=\"Q1 X\")"}
+]},
+{"nodes":[
+ {"id":1,"v":{"n":"Q1","querynode":true}},
+ {"id":11,"v":{"n":"X","querynode":true}}
+]},
+{"status":[{"success":true}]}
+]

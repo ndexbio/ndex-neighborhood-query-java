@@ -1,0 +1,30 @@
+[
+{"CXVersion":"2.0","hasFragments":true},
+{"metaData":[
+ {"name":"attributeDeclarations"},
+ {"name":"edges"},
+ {"name":"networkAttributes"},
+ {"name":"nodes"}
+]},
+{"attributeDeclarations":[
+ {"edges":{"interaction":{"a":"i","d":"string"},"name":{"d":"string"}},"networkAttributes":{"EdgeLimitExceeded":{"d":"boolean"},"name":{"d":"string"},"prov:wasDerivedFrom":{"d":"string"},"prov:wasGeneratedBy":{"d":"string"}},"nodes":{"querynode":{"d":"boolean","v":false}}}
+]},
+{"edges":[
+ {"id":169,"s":157,"t":159,"v":{"i":"interacts with","name":"B (interacts with) F"}},
+ {"id":171,"s":157,"t":165,"v":{"i":"interacts with","name":"B (interacts with) A"}},
+ {"id":173,"s":163,"t":157,"v":{"i":"interacts with","name":"C (interacts with) B"}},
+ {"id":175,"s":163,"t":159,"v":{"i":"interacts with","name":"C (interacts with) F"}},
+ {"id":179,"s":163,"t":165,"v":{"i":"interacts with","name":"C (interacts with) A"}},
+ {"id":181,"s":165,"t":159,"v":{"i":"interacts with","name":"A (interacts with) F"}}
+]},
+{"networkAttributes":[
+ {"name":"Interconnect query on network - NetworkQueryModes","prov:wasDerivedFrom":"e26de1e2-687e-46dc-b97d-761dae861dff","prov:wasGeneratedBy":"NDEx Interconnect Query/v1.1 (Depth=2; Query terms=\"A B\")"}
+]},
+{"nodes":[
+ {"id":157,"v":{"querynode":true}},
+ {"id":159},
+ {"id":163},
+ {"id":165,"v":{"querynode":true}}
+]},
+{"status":[{"success":true}]}
+]

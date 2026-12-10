@@ -1,0 +1,25 @@
+[
+{"numberVerification":[{"longNumber":281474976710655}]},
+{"metaData":[
+ {"consistencyGroup":1,"name":"edgeAttributes","version":"1.0"},
+ {"consistencyGroup":1,"name":"edges","version":"1.0"},
+ {"consistencyGroup":1,"name":"networkAttributes","version":"1.0"},
+ {"name":"nodeAttributes","version":"1.0"},
+ {"consistencyGroup":1,"name":"nodes","version":"1.0"}
+]},
+{"edges":[
+ {"@id":101,"i":"interacts with","s":1,"t":2},
+ {"@id":102,"i":"interacts with","s":2,"t":1},
+ {"@id":103,"i":"interacts with","s":1,"t":3},
+ {"@id":104,"i":"interacts with","s":3,"t":2},
+ {"@id":109,"i":"interacts with","s":1,"t":1},
+ {"@id":110,"i":"interacts with","s":3,"t":3},
+ {"@id":114,"i":"interacts with","s":1,"t":8},
+ {"@id":115,"i":"interacts with","s":8,"t":1},
+ {"@id":116,"i":"interacts with","s":2,"t":8},
+ {"@id":117,"i":"interacts with","s":1,"t":9},
+ {"@id":118,"i":"interacts with","s":2,"t":9},
+ {"@id":119,"i":"interacts with","s":9,"t":1}
+]},
+{"status":[{"error":"EdgeLimitExceeded","success":false}]}
+]

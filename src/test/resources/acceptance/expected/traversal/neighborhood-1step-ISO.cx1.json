@@ -1,0 +1,30 @@
+[
+{"numberVerification":[{"longNumber":281474976710655}]},
+{"metaData":[
+ {"consistencyGroup":1,"name":"edgeAttributes","version":"1.0"},
+ {"consistencyGroup":1,"name":"edges","version":"1.0"},
+ {"consistencyGroup":1,"name":"networkAttributes","version":"1.0"},
+ {"name":"nodeAttributes","version":"1.0"},
+ {"consistencyGroup":1,"name":"nodes","version":"1.0"}
+]},
+{"edgeAttributes":[]},
+{"edges":[]},
+{"networkAttributes":[
+ {"d":"string","n":"name","v":"Neighborhood  query result on network - TraversalCases"},
+ {"d":"string","n":"prov:wasDerivedFrom","v":"2f3cc7a5-748c-43b3-86f0-1935f95a1d22"},
+ {"d":"string","n":"prov:wasGeneratedBy","v":"NDEx Neighborhood Query/v1.1 (Depth=1; Query terms=\"ISO\")"}
+]},
+{"nodeAttributes":[
+ {"d":"boolean","n":"querynode","po":10,"v":"true"}
+]},
+{"nodes":[
+ {"@id":10,"n":"ISO"}
+]},
+{"metaData":[
+ {"elementCount":0,"name":"edgeAttributes","version":"1.0"},
+ {"elementCount":3,"name":"networkAttributes","version":"1.0"},
+ {"elementCount":1,"name":"nodeAttributes","version":"1.0"},
+ {"elementCount":1,"idCounter":10,"name":"nodes","version":"1.0"}
+]},
+{"status":[{"error":"","success":true}]}
+]
