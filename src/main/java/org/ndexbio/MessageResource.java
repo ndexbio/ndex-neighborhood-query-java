@@ -266,7 +266,7 @@ public class MessageResource {
 				NetworkQueryManager b = new NetworkQueryManager(networkId, parameters);
 				try {
 					if ( outputCX2) 
-						b.neighbourhoodQueryCX2(o, startingNodeIds,true, preserveNodeCoordinates);
+						b.neighbourhoodQueryCX2(o, startingNodeIds, preserveNodeCoordinates);
 					else
 						b.neighbourhoodQuery(o, startingNodeIds);
 				} catch (IOException | NdexException e) {

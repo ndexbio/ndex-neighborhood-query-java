@@ -945,7 +945,7 @@ public class NetworkQueryManager {
 	
 	/**
 	 * Generate a new unique name for the querynode attribute on node
-	 * @param decl
+	 * @param nodeAttrs the node attribute declarations of the network.
 	 * @return
 	 * @throws NdexException 
 	 */
@@ -967,7 +967,7 @@ public class NetworkQueryManager {
 	 * @throws IOException
 	 * @throws NdexException 
 	 */
-	public void neighbourhoodQueryCX2(OutputStream out, Set<Long> nodeIds, boolean flagQueryNodeInResult, 
+	public void neighbourhoodQueryCX2(OutputStream out, Set<Long> nodeIds, 
 			boolean preserveNodeCoordinates) throws IOException, NdexException {
 		long t1 = Calendar.getInstance().getTimeInMillis();
 		Set<Long> edgeIds = new TreeSet<> ();
@@ -990,7 +990,7 @@ public class NetworkQueryManager {
 		String newQueryNodeAttr = null;
 
 		try {
-			newQueryNodeAttr = renameQueryNodeAttrName(decl,writer);
+			newQueryNodeAttr = renameQueryNodeAttrName(decl);
 		} catch (NdexException e) {
 				writer.printError(e.getMessage());
 				return;
@@ -1121,8 +1121,7 @@ public class NetworkQueryManager {
 		writer.writeElementInFragment(netAttrs);
 		writer.endAspectFragment();
 
-		writeOtherAspectsForSubnetworkCX2(nodeIds, edgeIds, writer, limitIsOver,
-				queryName + " query result on network", md);
+		writeOtherAspectsForSubnetworkCX2(nodeIds, edgeIds, writer, md);
 		
 		//writer.writeMetadata(postmd);
 		writer.finish();
@@ -1149,9 +1148,14 @@ public class NetworkQueryManager {
 		return decl;
 	}
 	
-	private String renameQueryNodeAttrName(CxAttributeDeclaration decl, CXWriter writer) throws NdexException {
+	private String renameQueryNodeAttrName(CxAttributeDeclaration decl) throws NdexException {
 		String newQueryNodeAttr = null;
-		Map<String,DeclarationEntry> nodeAttrs = decl.getAttributesInAspect(CxNode.ASPECT_NAME);	
+		Map<String,DeclarationEntry> nodeAttrs = decl.getAttributesInAspect(CxNode.ASPECT_NAME);
+		// A network whose nodes have no attributes has no node attribute declarations.
+		if ( nodeAttrs == null) {
+			nodeAttrs = new HashMap<>();
+			decl.add(CxNode.ASPECT_NAME, nodeAttrs);
+		}
 		if ( nodeAttrs.containsKey(queryNode)) {
 			DeclarationEntry oldE = nodeAttrs.remove(queryNode);
 			newQueryNodeAttr = getNewNameForQuerynodeAttr(nodeAttrs);
@@ -1221,7 +1225,7 @@ public class NetworkQueryManager {
         	oldname = "";
         netAttrs.add(CxNetworkAttribute.nameAttribute, queryName + " query on network - "+ oldname);
 		
-		netAttrs.add(provDerivedFrom, netId.toString());
+		netAttrs.add(provDerivedFrom, netId);
 		netAttrs.add(provGeneratedBy, "NDEx "+ queryName + " Query/v1.1 (Depth=" + this.depth +
 				"; Query terms=\""+ (this.searchTerms != null?this.searchTerms:"") + "\")");
 		
@@ -1240,7 +1244,7 @@ public class NetworkQueryManager {
 	
 	
 	private void writeOtherAspectsForSubnetworkCX2(Set<Long> nodeIds, Set<Long> edgeIds, CXWriter writer,
-			 boolean limitIsOver, String networkNamePrefix,  List<CxMetadata> md) throws IOException, JsonProcessingException, NdexException {
+			 List<CxMetadata> md) throws IOException, JsonProcessingException, NdexException {
 
 		//write out styles
 		if (md.stream().anyMatch( x -> x.getName().equals(CxVisualProperty.ASPECT_NAME))) {
@@ -1468,7 +1472,7 @@ public class NetworkQueryManager {
 		String newQueryNodeAttr = null;
 
 		try {
-			newQueryNodeAttr = renameQueryNodeAttrName(decl,writer);
+			newQueryNodeAttr = renameQueryNodeAttrName(decl);
 		} catch (NdexException e) {
 				writer.printError(e.getMessage());
 				return;
@@ -1545,8 +1549,7 @@ public class NetworkQueryManager {
 		writer.writeElementInFragment(netAttrs);
 		writer.endAspectFragment();
 		
-		writeOtherAspectsForSubnetworkCX2(nodeIds, edgeIds, writer, limitIsOver,
-				"Direct query result on network", md);
+		writeOtherAspectsForSubnetworkCX2(nodeIds, edgeIds, writer, md);
 		
 		writer.finish();
 		long t2 = Calendar.getInstance().getTimeInMillis();
@@ -1576,7 +1579,7 @@ public class NetworkQueryManager {
 		String newQueryNodeAttr = null;
 
 		try {
-			newQueryNodeAttr = renameQueryNodeAttrName(decl,writer);
+			newQueryNodeAttr = renameQueryNodeAttrName(decl);
 		} catch (NdexException e) {
 				writer.printError(e.getMessage());
 				return;
@@ -1744,8 +1747,7 @@ public class NetworkQueryManager {
 		writer.writeElementInFragment(netAttrs);
 		writer.endAspectFragment();
 		
-		writeOtherAspectsForSubnetworkCX2(finalNodes, finalEdgeIds, writer,limitIsOver,
-				"Interconnect query result on network", md);
+		writeOtherAspectsForSubnetworkCX2(finalNodes, finalEdgeIds, writer, md);
 		
 		writer.finish();
 		long t2 = Calendar.getInstance().getTimeInMillis();
@@ -1761,8 +1763,11 @@ public class NetworkQueryManager {
 	 * the parentNetwork's last modification time. It doesn't add the query node attribute. It supports filter criteria so it can 
 	 * rank and filter edges in query results.   
 	 * @param out
-	 * @param nodeIds
+	 * @param queryObject the query nodes and, optionally, the edge filter criteria.
 	 * @param parentNetworkTimestamp
+	 * @param edgeLimit the maximum number of edges to return.
+	 * @param order "asc" or "desc", the direction in which the edge filter ranks the edges.
+	 * @param preserveNodeCoordinates whether the nodes keep their coordinates in the result.
 	 * @throws IOException
 	 * @throws NdexException
 	 */

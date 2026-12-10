@@ -11,6 +11,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -19,6 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.ndexbio.cx2.aspect.element.core.Cx2Network;
 import org.ndexbio.cx2.aspect.element.core.CxEdge;
 import org.ndexbio.cx2.aspect.element.core.CxNode;
@@ -45,6 +48,10 @@ public class NetworkQueryManagerTest {
 	public static UUID NODE_SUPPORTS_NETWORK_ID = UUID.fromString("103790ba-e883-47b0-a980-d7e18271dc2a");
 	/** Same nodes and edges as NETWORK_ID, but the nodes already have querynode and querynode(1) attributes (CX2 only). */
 	public static UUID QUERYNODE_ATTRS_NETWORK_ID = UUID.fromString("bfd99378-850a-4709-b432-f47c99b3c44d");
+	/** Same nodes and edges as NETWORK_ID, but the nodes have no attributes and attributeDeclarations has no nodes entry (CX2 only). */
+	public static UUID NO_NODE_DECLARATIONS_NETWORK_ID = UUID.fromString("e26de1e2-687e-46dc-b97d-761dae861dff");
+	/** Same nodes and edges as NETWORK_ID, but nothing has attributes and there is no attributeDeclarations aspect (CX2 only). */
+	public static UUID NO_DECLARATIONS_NETWORK_ID = UUID.fromString("37ce09a2-5339-4aa8-9bb6-e6e762388b3c");
     
     @BeforeAll
     public static void setUp() {
@@ -130,7 +137,7 @@ public class NetworkQueryManagerTest {
 		ByteArrayOutputStream bos = new ByteArrayOutputStream();
 		HashSet<Long> nodeIds = new HashSet<>();
 		nodeIds.add(157L);
-		query.neighbourhoodQueryCX2(bos, nodeIds, true, true);
+		query.neighbourhoodQueryCX2(bos, nodeIds, true);
 		
 		ByteArrayInputStream bis = new ByteArrayInputStream(bos.toByteArray());
 		Cx2Network net = new Cx2Network(bis);
@@ -402,7 +409,7 @@ public class NetworkQueryManagerTest {
 		ByteArrayOutputStream bos = new ByteArrayOutputStream();
 		HashSet<Long> nodeIds = new HashSet<>();
 		nodeIds.add(157L);
-		query.neighbourhoodQueryCX2(bos, nodeIds, true, true);
+		query.neighbourhoodQueryCX2(bos, nodeIds, true);
 
 		Cx2Network net = new Cx2Network(new ByteArrayInputStream(bos.toByteArray()));
 
@@ -446,7 +453,7 @@ public class NetworkQueryManagerTest {
 		HashSet<Long> nodeIds = new HashSet<>();
 		nodeIds.add(157L);
 		assertTimeoutPreemptively(Duration.ofSeconds(10),
-				() -> query.neighbourhoodQueryCX2(bos, nodeIds, true, true),
+				() -> query.neighbourhoodQueryCX2(bos, nodeIds, true),
 				"the query did not finish");
 
 		Cx2Network net = new Cx2Network(new ByteArrayInputStream(bos.toByteArray()));
@@ -525,13 +532,68 @@ public class NetworkQueryManagerTest {
 		ByteArrayOutputStream bos = new ByteArrayOutputStream();
 		HashSet<Long> nodeIds = new HashSet<>();
 		nodeIds.add(165L);
-		query.neighbourhoodQueryCX2(bos, nodeIds, true, true);
+		query.neighbourhoodQueryCX2(bos, nodeIds, true);
 		Cx2Network net = new Cx2Network(new ByteArrayInputStream(bos.toByteArray()));
 
 		assertEquals(Set.of(157L, 159L, 163L, 165L), net.getNodes().keySet());
 		assertEquals(Set.of(165L), flaggedNodeIds(net));
 		assertEquals(Boolean.TRUE, net.getNodes().get(157L).getAttributes().get("querynode(2)"));
 		assertFalse(net.getNodes().get(165L).getAttributes().containsKey("querynode(2)"));
+	}
+
+	/** The networks whose nodes have no attributes, so that nothing declares node attributes. */
+	static Stream<UUID> networksWithoutNodeAttributeDeclarations() {
+		return Stream.of(NO_NODE_DECLARATIONS_NETWORK_ID, NO_DECLARATIONS_NETWORK_ID);
+	}
+
+	/**
+	 * A 1-step neighborhood query on B must finish on a network without node attribute
+	 * declarations, declare querynode and flag B.
+	 */
+	@ParameterizedTest
+	@MethodSource("networksWithoutNodeAttributeDeclarations")
+	public void testNeighbourHoodQueryCX2WithoutNodeAttributeDeclarations(UUID networkId) throws IOException, NdexException {
+		SimplePathQuery pathQuery = new SimplePathQuery();
+		pathQuery.setSearchDepth(1);
+
+		NetworkQueryManager query = new NetworkQueryManager(networkId, pathQuery);
+		ByteArrayOutputStream bos = new ByteArrayOutputStream();
+		query.neighbourhoodQueryCX2(bos, new HashSet<>(Set.of(157L)), true);
+		Cx2Network net = new Cx2Network(new ByteArrayInputStream(bos.toByteArray()));
+
+		assertEquals(Set.of(155L, 157L, 159L, 163L, 165L), net.getNodes().keySet());
+		assertEquals(7, net.getEdges().size());
+		assertQuerynodeIsTheOnlyNodeAttribute(net);
+		assertEquals(Set.of(157L), flaggedNodeIds(net));
+	}
+
+	/** Same for a direct query on A and B. */
+	@ParameterizedTest
+	@MethodSource("networksWithoutNodeAttributeDeclarations")
+	public void testDirectQueryCX2WithoutNodeAttributeDeclarations(UUID networkId) throws IOException, NdexException {
+		Cx2Network net = runInterConnectQueryCX2(networkId, 1, 165L, 157L);
+
+		assertEquals(Set.of(157L, 165L), net.getNodes().keySet());
+		assertEquals(1, net.getEdges().size());
+		assertQuerynodeIsTheOnlyNodeAttribute(net);
+		assertEquals(Set.of(157L, 165L), flaggedNodeIds(net));
+	}
+
+	/** Same for an interconnect query on A and B, which C and F link. */
+	@ParameterizedTest
+	@MethodSource("networksWithoutNodeAttributeDeclarations")
+	public void testInterConnectQueryCX2WithoutNodeAttributeDeclarations(UUID networkId) throws IOException, NdexException {
+		Cx2Network net = runInterConnectQueryCX2(networkId, 2, 165L, 157L);
+
+		assertEquals(Set.of(157L, 159L, 163L, 165L), net.getNodes().keySet());
+		assertEquals(6, net.getEdges().size());
+		assertQuerynodeIsTheOnlyNodeAttribute(net);
+		assertEquals(Set.of(157L, 165L), flaggedNodeIds(net));
+	}
+
+	private static void assertQuerynodeIsTheOnlyNodeAttribute(Cx2Network net) {
+		assertEquals(Set.of("querynode"),
+				net.getAttributeDeclarations().getAttributesInAspect(CxNode.ASPECT_NAME).keySet());
 	}
 
 	private static Cx2Network runInterConnectQueryCX2(UUID networkId, int depth, Long... queryNodeIds)
