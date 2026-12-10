@@ -1,0 +1,40 @@
+[
+{"CXVersion":"2.0","hasFragments":true},
+{"metaData":[
+ {"name":"attributeDeclarations"},
+ {"name":"edges"},
+ {"name":"networkAttributes"},
+ {"name":"nodeSupports"},
+ {"name":"nodes"},
+ {"name":"supports"}
+]},
+{"attributeDeclarations":[
+ {"edges":{"interaction":{"a":"i","d":"string"},"name":{"d":"string"}},"networkAttributes":{"EdgeLimitExceeded":{"d":"boolean"},"name":{"d":"string"},"prov:wasDerivedFrom":{"d":"string"},"prov:wasGeneratedBy":{"d":"string"}},"nodes":{"name":{"a":"n","d":"string"},"querynode":{"d":"boolean","v":false}}}
+]},
+{"edges":[
+ {"id":169,"s":157,"t":159,"v":{"i":"interacts with","name":"B (interacts with) F"}},
+ {"id":171,"s":157,"t":165,"v":{"i":"interacts with","name":"B (interacts with) A"}},
+ {"id":173,"s":163,"t":157,"v":{"i":"interacts with","name":"C (interacts with) B"}},
+ {"id":175,"s":163,"t":159,"v":{"i":"interacts with","name":"C (interacts with) F"}},
+ {"id":179,"s":163,"t":165,"v":{"i":"interacts with","name":"C (interacts with) A"}},
+ {"id":181,"s":165,"t":159,"v":{"i":"interacts with","name":"A (interacts with) F"}}
+]},
+{"networkAttributes":[
+ {"name":"Interconnect query on network - NetworkQueryModes","prov:wasDerivedFrom":"103790ba-e883-47b0-a980-d7e18271dc2a","prov:wasGeneratedBy":"NDEx Interconnect Query/v1.1 (Depth=2; Query terms=\"A B\")"}
+]},
+{"nodeSupports":[
+ {"po":[157],"supports":[1]},
+ {"po":[165],"supports":[2]}
+]},
+{"nodes":[
+ {"id":157,"v":{"n":"B","querynode":true}},
+ {"id":159,"v":{"n":"F"}},
+ {"id":163,"v":{"n":"C"}},
+ {"id":165,"v":{"n":"A","querynode":true}}
+]},
+{"supports":[
+ {"@id":1,"attributes":[],"citation":null,"text":"support for B"},
+ {"@id":2,"attributes":[],"citation":null,"text":"support for A"}
+]},
+{"status":[{"success":true}]}
+]
