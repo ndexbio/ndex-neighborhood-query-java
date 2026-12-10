@@ -56,6 +56,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.ndexbio.cx2.aspect.element.core.Cx2Network;
 import org.ndexbio.cx2.aspect.element.core.CxNode;
 import org.ndexbio.cxio.util.CxConstants;
@@ -88,6 +89,10 @@ public class MessageResourceTests {
 
 	/** A copy of {@link #NETWORK_ID} in which the files of the nodes aspects are not JSON. */
 	private static final String UNPARSABLE_NODES_NETWORK_ID = "0b0b0b0b-0000-4000-8000-000000000002";
+
+	/** Networks with the nodes and edges of {@link #NETWORK_ID}, in CX2 only, whose nodes have no attributes. */
+	private static final String NO_NODE_DECLARATIONS_NETWORK_ID = NetworkQueryManagerTest.NO_NODE_DECLARATIONS_NETWORK_ID.toString();
+	private static final String NO_DECLARATIONS_NETWORK_ID = NetworkQueryManagerTest.NO_DECLARATIONS_NETWORK_ID.toString();
 
 	/** A well formed id that no network has. */
 	private static final String UNKNOWN_NETWORK_ID = "0b0b0b0b-0000-4000-8000-000000000003";
@@ -153,6 +158,8 @@ public class MessageResourceTests {
 		copyAspects(NETWORK_ID, NETWORK_ID);
 		copyAspects(NETWORK_ID, TRUNCATED_NODES_NETWORK_ID);
 		copyAspects(NETWORK_ID, UNPARSABLE_NODES_NETWORK_ID);
+		copyAspects(NO_NODE_DECLARATIONS_NETWORK_ID, NO_NODE_DECLARATIONS_NETWORK_ID);
+		copyAspects(NO_DECLARATIONS_NETWORK_ID, NO_DECLARATIONS_NETWORK_ID);
 		for (String aspectDir : List.of("aspects", "aspects_cx2")) {
 			Path nodes = dataDir.resolve(TRUNCATED_NODES_NETWORK_ID).resolve(aspectDir).resolve("nodes");
 			String content = Files.readString(nodes);
@@ -288,6 +295,48 @@ public class MessageResourceTests {
 		assertEquals(Set.of(A, B), ids(aspect(cx, "nodes"), "id"));
 		assertEquals(Set.of(B_A), ids(aspect(cx, "edges"), "id"));
 		assertSuccess(cx);
+	}
+
+	// ---------------------------------------------------------------- networks without node attributes
+
+	static Stream<String> networksWithoutNodeAttributeDeclarations() {
+		return Stream.of(NO_NODE_DECLARATIONS_NETWORK_ID, NO_DECLARATIONS_NETWORK_ID);
+	}
+
+	/**
+	 * A network whose nodes have no attributes declares no node attributes. A CX2 query on it must
+	 * return a complete result, not one that stops after the metadata (#31).
+	 */
+	@ParameterizedTest(name = "network {0}")
+	@MethodSource("networksWithoutNodeAttributeDeclarations")
+	public void testCX2QueriesOnNetworkWithoutNodeAttributeDeclarations(String networkId) throws Exception {
+		String neighborhood = "/network/" + networkId + "/query?outputCX2=true";
+		String interconnect = "/network/" + networkId + "/interconnectquery?outputCX2=true";
+
+		JsonNode cx = completeResult(post(neighborhood, query("B", 1, List.of(B))));
+		assertEquals(Set.of(A, B, C, E, F), ids(aspect(cx, "nodes"), "id"));
+		assertEquals(Set.of(A_F, C_A, C_F, C_B, B_A, B_F, B_E), ids(aspect(cx, "edges"), "id"));
+		assertEquals(Set.of(B), queryNodesCX2(cx));
+
+		// With a depth of 1 the interconnect query is the direct query.
+		cx = completeResult(post(interconnect, query("A B", 1, List.of(A, B))));
+		assertEquals(Set.of(A, B), ids(aspect(cx, "nodes"), "id"));
+		assertEquals(Set.of(B_A), ids(aspect(cx, "edges"), "id"));
+		assertEquals(Set.of(A, B), queryNodesCX2(cx));
+
+		cx = completeResult(post(interconnect, query("A B", 2, List.of(A, B))));
+		assertEquals(Set.of(A, B, C, F), ids(aspect(cx, "nodes"), "id"));
+		assertEquals(Set.of(A_F, C_A, C_F, C_B, B_A, B_F), ids(aspect(cx, "edges"), "id"));
+		assertEquals(Set.of(A, B), queryNodesCX2(cx));
+	}
+
+	/** Parses a response that must be a 200 with a document that ends with a successful status. */
+	private static JsonNode completeResult(HttpResponse<String> response) throws JsonProcessingException {
+		assertEquals(200, response.statusCode(), () -> response.uri().toString());
+		assertJsonContentType(response);
+		JsonNode cx = MAPPER.readTree(response.body());
+		assertSuccess(cx);
+		return cx;
 	}
 
 	// ---------------------------------------------------------------- node coordinates in CX2
@@ -668,6 +717,9 @@ public class MessageResourceTests {
 	private static void copyAspects(String fromNetworkId, String toNetworkId) throws IOException {
 		for (String aspectDir : List.of("aspects", "aspects_cx2")) {
 			Path from = Paths.get("src", "test", "resources", fromNetworkId, aspectDir);
+			// A network that is only in CX2 has no aspects directory.
+			if (!Files.isDirectory(from))
+				continue;
 			Path to = Files.createDirectories(dataDir.resolve(toNetworkId).resolve(aspectDir));
 			try (Stream<Path> aspects = Files.list(from)) {
 				for (Path aspect : (Iterable<Path>) aspects::iterator) {
