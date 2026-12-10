@@ -110,6 +110,9 @@ whether the query succeeded. **Always check the last element of the document.**
 | CX1 | `{"status":[{"error":"","success":true}]}` |
 | CX2 | `{"status":[{"success":true}]}` |
 
+A result that is not complete ends with a failed status instead. See
+[Edge limit](#edge-limit) and [Failures while the query runs](#failures-while-the-query-runs).
+
 ### What the service adds to the result
 
 | Addition | CX1 | CX2 |
@@ -217,6 +220,28 @@ When `edgeLimit` is greater than `0` and the query finds more edges than that:
 
 Note that the CX2 error element is not wrapped in `"status"`.
 
+## Failures while the query runs
+
+A query can fail after the `200` has been sent, for example because an aspect
+file of the network cannot be parsed. The result is then still one valid JSON
+document. It keeps the elements that were written before the failure, and it
+ends with a failed status:
+
+| Format | Last element after a failure |
+|---|---|
+| CX1 | `{"status":[{"error":"<message>","success":false}]}` |
+| CX2 | `{"success":false,"error":"<message>"}` |
+
+The message is
+`The query failed on the server with an internal error (<exception class>). The result is incomplete. Cause: <message of the exception>`
+The `Cause:` part is the message of the exception, or of its nearest cause that
+has a message, and is left out when there is none. It is the text of a Java
+exception, so it can be technical and can contain a file path of the server.
+The stack trace is written to the log of the service, not to the result.
+
+The exception is when the result itself can no longer be written, for example
+because the caller closed the connection. Then the document just stops.
+
 ## Errors and special cases
 
 | Situation | HTTP status | Body |
@@ -229,8 +254,12 @@ Note that the CX2 error element is not wrapped in `"status"`.
 | Wrong HTTP method, for example `GET` on a query endpoint | `500` | Error object |
 | `nodeIds` is empty, or the search matches no nodes | `200` | An empty CX1 network, even when `outputCX2=true` |
 | None of the `nodeIds` exist in the network | `200` | A valid result with no nodes and no edges |
-| `networkId` is a valid UUID but has no data on disk | `200` | Empty body |
-| The query fails after streaming has started | `200` | Incomplete document with no status element |
+| `networkId` is a valid UUID but the network is not on disk | `404` | Error object, with the error code `NDEx_Object_Not_Found_Exception` |
+| The network is on disk, but not in the format of the result: `aspects` for CX1, `aspects_cx2` for CX2 | `404` | Error object, with the error code `NDEx_Object_Not_Found_Exception` |
+| The query fails after streaming has started | `200` | A document that ends with a failed status, see [Failures while the query runs](#failures-while-the-query-runs) |
+
+The network is checked before the starting nodes are looked up, so a `404` is
+returned for a missing network whatever the request body is.
 
 ### Error object
 
@@ -282,9 +311,6 @@ They are documented here so the reference matches the service.
 - **Client errors are reported as `500`.** An invalid network id, a missing
   body and a wrong HTTP method all return `500`, and error bodies include a
   stack trace.
-- **Failures during streaming are not reported.** A missing network or an
-  exception in the middle of a query produces a `200` with an empty or
-  incomplete body.
 - **CX1 results can contain duplicate `querynode` attributes.** When the queried
   network already has `querynode` or `_querynode` node attributes, a node in a
   CX1 result can carry two `querynode` attributes (an old `false` and the new
