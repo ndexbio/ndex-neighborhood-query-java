@@ -1,0 +1,23 @@
+[
+{"CXVersion":"2.0","hasFragments":true},
+{"metaData":[
+ {"name":"attributeDeclarations"},
+ {"name":"edges"},
+ {"name":"networkAttributes"},
+ {"name":"nodes"}
+]},
+{"attributeDeclarations":[
+ {"edges":{"interaction":{"a":"i","d":"string"},"name":{"d":"string"}},"networkAttributes":{"EdgeLimitExceeded":{"d":"boolean"},"name":{"d":"string"},"prov:wasDerivedFrom":{"d":"string"},"prov:wasGeneratedBy":{"d":"string"}},"nodes":{"querynode":{"d":"boolean","v":false}}}
+]},
+{"edges":[
+ {"id":171,"s":157,"t":165,"v":{"i":"interacts with","name":"B (interacts with) A"}}
+]},
+{"networkAttributes":[
+ {"name":"Direct query on network - NetworkQueryModes","prov:wasDerivedFrom":"e26de1e2-687e-46dc-b97d-761dae861dff","prov:wasGeneratedBy":"NDEx Direct Query/v1.1 (Depth=1; Query terms=\"A B\")"}
+]},
+{"nodes":[
+ {"id":157,"v":{"querynode":true}},
+ {"id":165,"v":{"querynode":true}}
+]},
+{"status":[{"success":true}]}
+]

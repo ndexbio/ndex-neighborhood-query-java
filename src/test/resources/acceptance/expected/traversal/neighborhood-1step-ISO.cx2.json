@@ -1,0 +1,20 @@
+[
+{"CXVersion":"2.0","hasFragments":true},
+{"metaData":[
+ {"name":"attributeDeclarations"},
+ {"name":"edges"},
+ {"name":"networkAttributes"},
+ {"name":"nodes"}
+]},
+{"attributeDeclarations":[
+ {"edges":{"interaction":{"a":"i","d":"string"},"name":{"d":"string"}},"networkAttributes":{"EdgeLimitExceeded":{"d":"boolean"},"name":{"d":"string"},"prov:wasDerivedFrom":{"d":"string"},"prov:wasGeneratedBy":{"d":"string"}},"nodes":{"name":{"a":"n","d":"string"},"querynode":{"d":"boolean","v":false}}}
+]},
+{"edges":[]},
+{"networkAttributes":[
+ {"name":"Neighborhood query on network - TraversalCases","prov:wasDerivedFrom":"2f3cc7a5-748c-43b3-86f0-1935f95a1d22","prov:wasGeneratedBy":"NDEx Neighborhood Query/v1.1 (Depth=1; Query terms=\"ISO\")"}
+]},
+{"nodes":[
+ {"id":10,"v":{"n":"ISO","querynode":true}}
+]},
+{"status":[{"success":true}]}
+]
