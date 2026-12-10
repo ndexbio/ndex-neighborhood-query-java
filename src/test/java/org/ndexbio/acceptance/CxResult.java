@@ -13,6 +13,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -28,7 +29,10 @@ import com.fasterxml.jackson.databind.SerializationFeature;
  */
 final class CxResult {
 
-	private static final ObjectMapper MAPPER = new ObjectMapper().enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
+	/** Reading fails when anything follows the document, which the mapper would otherwise ignore. */
+	private static final ObjectMapper MAPPER = new ObjectMapper()
+			.enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS)
+			.enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
 	private static final String META_DATA = "metaData";
 
@@ -45,7 +49,8 @@ final class CxResult {
 
 	CxResult(Format format, String body) throws JsonProcessingException {
 		this.format = format;
-		// A result that was cut short by a failure in the service is not valid JSON and fails here.
+		// A result that was cut short by a failure in the service is not valid JSON and fails here,
+		// and so does one with anything after the document.
 		JsonNode document = MAPPER.readTree(body);
 		assertTrue(document.isArray() && document.size() >= 3, () -> "Not a CX document: " + body);
 

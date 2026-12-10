@@ -2,6 +2,7 @@ package org.ndexbio.acceptance;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import org.ndexbio.model.object.SimplePathQuery;
 
@@ -91,7 +92,8 @@ record Query(Type type, int depth, List<String> nodes, int edgeLimit, boolean er
 
 	/** Names the query in test reports and in the file name of its expected result. */
 	String label() {
-		StringBuilder label = new StringBuilder(type.name().toLowerCase());
+		// Not in the default locale: in Turkish the lower case of I is not i, and the label is a file name.
+		StringBuilder label = new StringBuilder(type.name().toLowerCase(Locale.ROOT));
 		if (type == Type.NEIGHBORHOOD || type == Type.ADJACENT)
 			label.append('-').append(depth).append("step");
 		label.append('-').append(String.join("+", nodes));
