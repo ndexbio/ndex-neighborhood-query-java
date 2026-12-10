@@ -12,7 +12,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -65,8 +64,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 
 import ch.qos.logback.classic.Level;
 
@@ -128,6 +129,8 @@ public class MessageResourceTests {
 	private static final List<String> solrQueries = new CopyOnWriteArrayList<>();
 
 	private static final ObjectMapper MAPPER = new ObjectMapper();
+	/** Reads a document that must be nothing but one JSON value. */
+	private static final ObjectReader STRICT_READER = MAPPER.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 	private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
 	@TempDir
@@ -610,39 +613,60 @@ public class MessageResourceTests {
 
 	/**
 	 * The status of the response is sent before the writer thread reads the network, so a failure
-	 * while the result is written can't change it. What the client gets is a 200 with a body that
-	 * stops where the writer failed: it is not valid JSON and it doesn't end with the status of the
-	 * CX, which is how a client can tell the result is not complete.
+	 * while the result is written can't change it. The client still gets a 200, with a result that
+	 * is a complete JSON document and ends with a failed status, which is how a client can tell
+	 * that the result is not complete. What was written before the failure stays in the result.
 	 *
 	 * Here the writer fails with an unchecked exception, in the middle of the nodes.
 	 */
 	@Test
-	public void testWriterFailureAfterStreamingStarted() throws Exception {
+	public void testFailureWhileWritingEndsWithFailedStatus() throws Exception {
 		for (HttpResponse<String> response : queryAllEndpoints(TRUNCATED_NODES_NETWORK_ID)) {
-			assertResultCutShort(response);
-			assertTrue(response.body().contains("\"nodes\":["), () -> "Expected the failure to be in the nodes: " + response.body());
+			JsonNode cx = assertQueryFailed(response, "Unexpected end-of-input");
+			assertTrue(hasAspect(cx, "nodes"), () -> "Expected the failure to be in the nodes: " + response.body());
 		}
 	}
 
-	/** As above, but the writer fails with an IOException, which it catches, when it opens the nodes. */
+	/** As above, but the writer fails with an IOException, when it opens the nodes. */
 	@Test
-	public void testWriterFailureOnUnparsableAspectFile() throws Exception {
+	public void testFailureOnUnparsableAspectFileEndsWithFailedStatus() throws Exception {
 		for (HttpResponse<String> response : queryAllEndpoints(UNPARSABLE_NODES_NETWORK_ID)) {
-			assertResultCutShort(response);
+			assertQueryFailed(response, "Unrecognized token 'not'");
 		}
 	}
 
-	/**
-	 * Whether the network exists is only found out by the writer thread, so a network that is not
-	 * there is not an error response either: the writer fails before writing anything, and the
-	 * client gets a 200 with an empty body.
-	 */
+	// ---------------------------------------------------------------- networks that are not on disk
+
+	/** Whether the network is there is checked before the response is started, so it can be a 404. */
 	@Test
-	public void testUnknownNetworkFailsInWriterBeforeAnyOutput() throws Exception {
-		for (HttpResponse<String> response : queryAllEndpoints(UNKNOWN_NETWORK_ID)) {
-			assertEquals(200, response.statusCode(), () -> response.uri().toString());
-			assertEquals("", response.body(), () -> response.uri().toString());
+	public void testUnknownNetworkIsNotFound() throws Exception {
+		List<HttpResponse<String>> responses = queryAllEndpoints(UNKNOWN_NETWORK_ID);
+
+		assertNotFound(responses.get(0), UNKNOWN_NETWORK_ID, "CX1");
+		assertNotFound(responses.get(1), UNKNOWN_NETWORK_ID, "CX2");
+		assertNotFound(responses.get(2), UNKNOWN_NETWORK_ID, "CX1");
+		assertNotFound(responses.get(3), UNKNOWN_NETWORK_ID, "CX2");
+	}
+
+	/** The network is checked first: Solr is not asked about it, and an empty list of nodes is not an empty result. */
+	@Test
+	public void testUnknownNetworkIsNotFoundBeforeTheStartingNodesAreLookedUp() throws Exception {
+		for (String endpoint : List.of("/network/" + UNKNOWN_NETWORK_ID + "/query", "/network/" + UNKNOWN_NETWORK_ID + "/interconnectquery")) {
+			assertNotFound(post(endpoint, query("B", 1, null)), UNKNOWN_NETWORK_ID, "CX1");
+			assertNotFound(post(endpoint, query("B", 1, List.of())), UNKNOWN_NETWORK_ID, "CX1");
+			assertEquals(List.of(), new ArrayList<>(solrClients), "Solr indexes opened");
 		}
+	}
+
+	/** A query reads the aspects of the format it returns, so a network that is only stored in CX2 has no CX1 result. */
+	@Test
+	public void testNetworkWithoutAspectsOfTheRequestedFormatIsNotFound() throws Exception {
+		List<HttpResponse<String>> responses = queryAllEndpoints(NO_DECLARATIONS_NETWORK_ID);
+
+		assertNotFound(responses.get(0), NO_DECLARATIONS_NETWORK_ID, "CX1");
+		assertSuccess(completeResult(responses.get(1)));
+		assertNotFound(responses.get(2), NO_DECLARATIONS_NETWORK_ID, "CX1");
+		assertSuccess(completeResult(responses.get(3)));
 	}
 
 	/** After the failures above the server still answers, and a query on an intact network is complete. */
@@ -847,21 +871,52 @@ public class MessageResourceTests {
 		assertEquals(Set.of(), ids(aspect(cx, "nodes"), idField));
 	}
 
-	private static void assertResultCutShort(HttpResponse<String> response) {
+	/**
+	 * Checks the result of a query that failed after the edges were written: it is one JSON document,
+	 * it has the edges, and its last element is a failed status that says it was an internal error and gives the 
+	 * message of the exception.
+	 * @param cause how the message of the exception starts.
+	 * @return the result.
+	 */
+	private static JsonNode assertQueryFailed(HttpResponse<String> response, String cause) throws JsonProcessingException {
 		assertEquals(200, response.statusCode());
 		assertJsonContentType(response);
 		String body = response.body();
-		assertTrue(body.contains("\"edges\":["), () -> "Expected the edges to have been written before the failure: " + body);
-		assertFalse(body.contains("\"success\""), () -> "A result that is cut short must not end with a status: " + body);
-		assertThrows(JsonProcessingException.class, () -> MAPPER.readTree(body));
+		JsonNode cx = STRICT_READER.readTree(body);
+		assertFalse(aspect(cx, "edges").isEmpty(), () -> "Expected the edges to have been written before the failure: " + body);
+		JsonNode status = status(cx);
+		assertTrue(status.has("success"), () -> "Expected a status but the result ends with " + status);
+		assertFalse(status.path("success").asBoolean(), () -> "Expected a failed status but the result ends with " + status);
+		String error = status.path("error").asText();
+		assertTrue(error.matches("(?s)The query failed on the server with an internal error \\(\\w+\\)\\. The result is incomplete\\. Cause: "
+				+ java.util.regex.Pattern.quote(cause) + ".*"), error);
+		assertEquals(1, body.split("\"success\"", -1).length - 1, () -> "Expected one status: " + body);
+		return cx;
+	}
+
+	private static boolean hasAspect(JsonNode cx, String aspectName) {
+		for (JsonNode fragment : cx) {
+			if (fragment.has(aspectName))
+				return true;
+		}
+		return false;
+	}
+
+	private static void assertNotFound(HttpResponse<String> response, String networkId, String format) throws JsonProcessingException {
+		assertErrorObject(response, 404, "NDEx_Object_Not_Found_Exception",
+				"Network " + networkId + " was not found, or it has no " + format + " aspects.");
 	}
 
 	/** Checks an error response in the NDEx error format, which is what the NDEx server reads the message from. */
 	private static void assertErrorObject(HttpResponse<String> response, int status, String message) throws JsonProcessingException {
+		assertErrorObject(response, status, "NDEx_Exception", message);
+	}
+
+	private static void assertErrorObject(HttpResponse<String> response, int status, String errorCode, String message) throws JsonProcessingException {
 		assertEquals(status, response.statusCode(), () -> response.uri().toString());
 		assertJsonContentType(response);
 		JsonNode error = MAPPER.readTree(response.body());
-		assertEquals("NDEx_Exception", error.path("errorCode").asText(), () -> response.uri().toString());
+		assertEquals(errorCode, error.path("errorCode").asText(), () -> response.uri().toString());
 		assertEquals(message, error.path("message").asText(), () -> response.uri().toString());
 	}
 

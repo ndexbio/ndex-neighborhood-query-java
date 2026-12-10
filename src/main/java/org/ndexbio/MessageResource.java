@@ -32,6 +32,7 @@ import org.apache.solr.common.SolrDocument;
 import org.apache.solr.common.SolrDocumentList;
 import org.ndexbio.cxio.util.CxConstants;
 import org.ndexbio.model.exceptions.NdexException;
+import org.ndexbio.model.exceptions.ObjectNotFoundException;
 import org.ndexbio.model.object.SimplePathQuery;
 import org.ndexbio.model.tools.SearchUtilities;
 import org.slf4j.Logger;
@@ -118,6 +119,7 @@ public class MessageResource {
 		logger.info("Interconnect Query edgeLimit: " + queryParameters.getEdgeLimit());
 
 		UUID networkId = UUID.fromString(networkIdStr);
+		checkNetworkIsOnDisk(networkId, outputCX2);
 		Set<Long> nodeIds = queryParameters.getNodeIds() == null ?  
 				findStartingNodeIds(networkIdStr, queryParameters.getSearchString()) : 
 					new HashSet<>(queryParameters.getNodeIds());
@@ -144,6 +146,33 @@ public class MessageResource {
 
 	}
 	
+	/**
+	 * A query is answered with 200 before it runs, so a network that can't be queried is 
+	 * turned down here, while the status can still say so.
+	 */
+	private static void checkNetworkIsOnDisk(UUID networkId, boolean outputCX2) throws ObjectNotFoundException {
+		if (!NetworkQueryManager.hasAspects(networkId, outputCX2))
+			throw new ObjectNotFoundException("Network " + networkId + " was not found, or it has no "
+					+ (outputCX2 ? "CX2" : "CX1") + " aspects.");
+	}
+
+	/**
+	 * Called by the threads that write a result, when the query failed. The query has ended 
+	 * the result with a failed status if that was still possible, see {@link NetworkQueryManager}.
+	 */
+	private static void logQueryFailure(String queryName, UUID networkId, Exception e) {
+		logger.error(queryName + " query on network " + networkId + " failed.", e);
+	}
+
+	private static void close(OutputStream out, UUID networkId) {
+		try {
+			out.flush();
+			out.close();
+		} catch (IOException e) {
+			logger.error("Failed to close the result of the query on network " + networkId + ".", e);
+		}
+	}
+
 	private Set<Long>  findStartingNodeIds (String networkIdStr, String searchString) throws SolrServerException, IOException, NdexException {
 		Set<Long> nodeIds = new TreeSet<>();
 
@@ -186,17 +215,10 @@ public class MessageResource {
 					b.interConnectQueryCX2(o, startingNodeIds, preserveCoordinates);
 				else 
 				    b.interConnectQuery(o, startingNodeIds);
-			} catch (IOException | NdexException e) {
-				// TODO Auto-generated catch block
-				e.printStackTrace();
-		//		o.write("error:" + e.getMessage());
+			} catch (IOException | NdexException | RuntimeException e) {
+				logQueryFailure("Interconnect", networkId, e);
 			} finally {
-				try {
-					o.flush();
-					o.close();
-				} catch (IOException e) {
-					e.printStackTrace();
-				}
+				close(o, networkId);
 			}
 		}
 		
@@ -216,6 +238,7 @@ public class MessageResource {
 			logger.info("Neighorhood Query term: " + queryParameters.getSearchString());
 			logger.info("Neighorhood Query edgeLimit: " + queryParameters.getEdgeLimit());
 			UUID networkId = UUID.fromString(networkIdStr);
+			checkNetworkIsOnDisk(networkId, outputCX2);
 
 			Set<Long> nodeIds = queryParameters.getNodeIds() == null ?  
 					findStartingNodeIds(networkIdStr, queryParameters.getSearchString()) : 
@@ -269,15 +292,10 @@ public class MessageResource {
 						b.neighbourhoodQueryCX2(o, startingNodeIds, preserveNodeCoordinates);
 					else
 						b.neighbourhoodQuery(o, startingNodeIds);
-				} catch (IOException | NdexException e) {
-					e.printStackTrace();
+				} catch (IOException | NdexException | RuntimeException e) {
+					logQueryFailure("Neighborhood", networkId, e);
 				} finally {
-					try {
-						o.flush();
-						o.close();
-					} catch (IOException e) {
-						e.printStackTrace();
-					}
+					close(o, networkId);
 				}
 			}
 			
