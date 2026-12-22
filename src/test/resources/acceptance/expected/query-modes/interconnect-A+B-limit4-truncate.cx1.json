@@ -19,15 +19,13 @@
  {"d":"string","n":"name","po":169,"v":"B (interacts with) F"},
  {"d":"string","n":"name","po":171,"v":"B (interacts with) A"},
  {"d":"string","n":"name","po":173,"v":"C (interacts with) B"},
- {"d":"string","n":"name","po":179,"v":"C (interacts with) A"},
- {"d":"string","n":"name","po":181,"v":"A (interacts with) F"}
+ {"d":"string","n":"name","po":179,"v":"C (interacts with) A"}
 ]},
 {"edges":[
  {"@id":169,"i":"interacts with","s":157,"t":159},
  {"@id":171,"i":"interacts with","s":157,"t":165},
  {"@id":173,"i":"interacts with","s":163,"t":157},
- {"@id":179,"i":"interacts with","s":163,"t":165},
- {"@id":181,"i":"interacts with","s":165,"t":159}
+ {"@id":179,"i":"interacts with","s":163,"t":165}
 ]},
 {"networkAttributes":[
  {"d":"string","n":"EdgeLimitExceeded","v":"true"},
@@ -47,8 +45,8 @@
 ]},
 {"metaData":[
  {"elementCount":3,"name":"cyVisualProperties","version":"1.0"},
- {"elementCount":5,"name":"edgeAttributes","version":"1.0"},
- {"elementCount":5,"idCounter":181,"name":"edges","version":"1.0"},
+ {"elementCount":4,"name":"edgeAttributes","version":"1.0"},
+ {"elementCount":4,"idCounter":179,"name":"edges","version":"1.0"},
  {"elementCount":4,"name":"networkAttributes","version":"1.0"},
  {"elementCount":2,"name":"nodeAttributes","version":"1.0"},
  {"elementCount":4,"idCounter":165,"name":"nodes","version":"1.0"}

@@ -13,7 +13,6 @@
  {"d":"string","n":"name","po":103,"v":"Q1 (interacts with) L"},
  {"d":"string","n":"name","po":104,"v":"L (interacts with) Q2"},
  {"d":"string","n":"name","po":109,"v":"Q1 (interacts with) Q1"},
- {"d":"string","n":"name","po":110,"v":"L (interacts with) L"},
  {"d":"string","n":"name","po":114,"v":"Q1 (interacts with) M"},
  {"d":"string","n":"name","po":115,"v":"M (interacts with) Q1"},
  {"d":"string","n":"name","po":116,"v":"Q2 (interacts with) M"},
@@ -27,7 +26,6 @@
  {"@id":103,"i":"interacts with","s":1,"t":3},
  {"@id":104,"i":"interacts with","s":3,"t":2},
  {"@id":109,"i":"interacts with","s":1,"t":1},
- {"@id":110,"i":"interacts with","s":3,"t":3},
  {"@id":114,"i":"interacts with","s":1,"t":8},
  {"@id":115,"i":"interacts with","s":8,"t":1},
  {"@id":116,"i":"interacts with","s":2,"t":8},
@@ -53,8 +51,8 @@
  {"@id":9,"n":"N"}
 ]},
 {"metaData":[
- {"elementCount":12,"name":"edgeAttributes","version":"1.0"},
- {"elementCount":12,"idCounter":119,"name":"edges","version":"1.0"},
+ {"elementCount":11,"name":"edgeAttributes","version":"1.0"},
+ {"elementCount":11,"idCounter":119,"name":"edges","version":"1.0"},
  {"elementCount":4,"name":"networkAttributes","version":"1.0"},
  {"elementCount":2,"name":"nodeAttributes","version":"1.0"},
  {"elementCount":5,"idCounter":2,"name":"nodes","version":"1.0"}

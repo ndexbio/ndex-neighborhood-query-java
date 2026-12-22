@@ -13,7 +13,6 @@
  {"@id":103,"i":"interacts with","s":1,"t":3},
  {"@id":104,"i":"interacts with","s":3,"t":2},
  {"@id":109,"i":"interacts with","s":1,"t":1},
- {"@id":110,"i":"interacts with","s":3,"t":3},
  {"@id":114,"i":"interacts with","s":1,"t":8},
  {"@id":115,"i":"interacts with","s":8,"t":1},
  {"@id":116,"i":"interacts with","s":2,"t":8},

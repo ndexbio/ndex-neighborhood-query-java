@@ -12,16 +12,14 @@
  {"d":"string","n":"name","po":102,"v":"Q2 (interacts with) Q1"},
  {"d":"string","n":"name","po":103,"v":"Q1 (interacts with) L"},
  {"d":"string","n":"name","po":104,"v":"L (interacts with) Q2"},
- {"d":"string","n":"name","po":109,"v":"Q1 (interacts with) Q1"},
- {"d":"string","n":"name","po":110,"v":"L (interacts with) L"}
+ {"d":"string","n":"name","po":109,"v":"Q1 (interacts with) Q1"}
 ]},
 {"edges":[
  {"@id":101,"i":"interacts with","s":1,"t":2},
  {"@id":102,"i":"interacts with","s":2,"t":1},
  {"@id":103,"i":"interacts with","s":1,"t":3},
  {"@id":104,"i":"interacts with","s":3,"t":2},
- {"@id":109,"i":"interacts with","s":1,"t":1},
- {"@id":110,"i":"interacts with","s":3,"t":3}
+ {"@id":109,"i":"interacts with","s":1,"t":1}
 ]},
 {"networkAttributes":[
  {"d":"string","n":"EdgeLimitExceeded","v":"true"},
@@ -39,8 +37,8 @@
  {"@id":3,"n":"L"}
 ]},
 {"metaData":[
- {"elementCount":6,"name":"edgeAttributes","version":"1.0"},
- {"elementCount":6,"idCounter":110,"name":"edges","version":"1.0"},
+ {"elementCount":5,"name":"edgeAttributes","version":"1.0"},
+ {"elementCount":5,"idCounter":109,"name":"edges","version":"1.0"},
  {"elementCount":4,"name":"networkAttributes","version":"1.0"},
  {"elementCount":2,"name":"nodeAttributes","version":"1.0"},
  {"elementCount":3,"idCounter":2,"name":"nodes","version":"1.0"}

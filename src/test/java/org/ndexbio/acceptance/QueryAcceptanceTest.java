@@ -249,6 +249,68 @@ public class QueryAcceptanceTest {
 		assertResult(service.run(TRAVERSAL, interconnect("Q1", "X").as(format)), TRAVERSAL, "Q1 X", Set.of(109L), "Q1 X");
 	}
 
+	// ---------------------------------------------------------------- the edge limit of the interconnect query
+
+	/*
+	 * The interconnect query on Q1 and Q2 returns 13 edges. 11 of them touch Q1 or Q2. The other
+	 * two, L > L (110) and L > M (120), join the nodes between them and are added last. 120 is the
+	 * last edge of the network.
+	 */
+	private static final Set<Long> EDGES_OF_Q1_AND_Q2 = Set.of(101L, 102L, 103L, 104L, 109L, 114L, 115L, 116L, 117L, 118L, 119L);
+
+	/**
+	 * A result that is cut at the limit has that many edges, the nodes they join, and says that
+	 * it was cut. A result of exactly the limit is complete and does not say so.
+	 */
+	@ParameterizedTest
+	@EnumSource(Format.class)
+	public void testInterconnectResultIsCutAtTheEdgeLimit(Format format) throws Exception {
+		// The limit is reached among the edges of the query nodes. The first 5 of them are kept.
+		CxResult result = service.run(TRAVERSAL, interconnect("Q1", "Q2").truncatedAt(5).as(format));
+		assertResult(result, TRAVERSAL, "Q1 Q2 L", Set.of(101L, 102L, 103L, 104L, 109L), "Q1 Q2");
+		assertEquals("true", result.networkAttribute("EdgeLimitExceeded"));
+
+		// The limit is reached by the edges of the query nodes, so none of the other two is added.
+		result = service.run(TRAVERSAL, interconnect("Q1", "Q2").truncatedAt(11).as(format));
+		assertResult(result, TRAVERSAL, "Q1 Q2 L M N", EDGES_OF_Q1_AND_Q2, "Q1 Q2");
+		assertEquals("true", result.networkAttribute("EdgeLimitExceeded"));
+
+		// The limit is reached by the last edge of the network.
+		result = service.run(TRAVERSAL, interconnect("Q1", "Q2").truncatedAt(12).as(format));
+		assertResult(result, TRAVERSAL, "Q1 Q2 L M N", with(EDGES_OF_Q1_AND_Q2, 110L), "Q1 Q2");
+		assertEquals("true", result.networkAttribute("EdgeLimitExceeded"));
+
+		result = service.run(TRAVERSAL, interconnect("Q1", "Q2").truncatedAt(13).as(format));
+		assertResult(result, TRAVERSAL, "Q1 Q2 L M N", with(EDGES_OF_Q1_AND_Q2, 110L, 120L), "Q1 Q2");
+		assertEquals(null, result.networkAttribute("EdgeLimitExceeded"));
+	}
+
+	/** The same limits when the caller asks for an error instead of a result that is cut. */
+	@ParameterizedTest
+	@EnumSource(Format.class)
+	public void testInterconnectOverTheEdgeLimitIsAnError(Format format) throws Exception {
+		for (int limit : List.of(5, 11, 12)) {
+			CxResult result = service.run(TRAVERSAL, interconnect("Q1", "Q2").failingOver(limit).as(format));
+
+			assertEquals("EdgeLimitExceeded", result.error(), "limit " + limit);
+			assertTrue(result.edgeIds().size() <= limit, () -> "The failed result has more edges than the limit: " + result.edgeIds());
+		}
+
+		CxResult result = service.run(TRAVERSAL, interconnect("Q1", "Q2").failingOver(13).as(format));
+		assertResult(result, TRAVERSAL, "Q1 Q2 L M N", with(EDGES_OF_Q1_AND_Q2, 110L, 120L), "Q1 Q2");
+	}
+
+	/** On the example network the query on A and B returns 6 edges. With a limit of 4 it returns 4. */
+	@ParameterizedTest
+	@EnumSource(Format.class)
+	public void testInterconnectExampleIsCutAtTheEdgeLimit(Format format) throws Exception {
+		CxResult result = service.run(QUERY_MODES, interconnect("A", "B").truncatedAt(4).as(format));
+
+		assertTrue(result.isSuccess(), () -> "The query failed: " + result.error());
+		assertEquals(4, result.edgeIds().size(), () -> "edges " + result.edgeIds());
+		assertEquals("true", result.networkAttribute("EdgeLimitExceeded"));
+	}
+
 	// ---------------------------------------------------------------- what belongs to nodes and edges
 
 	/*
@@ -348,6 +410,12 @@ public class QueryAcceptanceTest {
 		assertEquals(ids(network, nodes), result.nodeIds(), "nodes");
 		assertEquals(new TreeSet<>(edgeIds), result.edgeIds(), "edges");
 		assertEquals(ids(network, queryNodes), result.queryNodeIds(), "query nodes");
+	}
+
+	private static Set<Long> with(Set<Long> ids, Long... more) {
+		Set<Long> all = new TreeSet<>(ids);
+		all.addAll(List.of(more));
+		return all;
 	}
 
 	private static Set<String> names(String names) {

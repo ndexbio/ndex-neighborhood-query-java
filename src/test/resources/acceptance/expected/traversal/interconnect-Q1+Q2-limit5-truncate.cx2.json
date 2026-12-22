@@ -14,8 +14,7 @@
  {"id":102,"s":2,"t":1,"v":{"i":"interacts with","name":"Q2 (interacts with) Q1"}},
  {"id":103,"s":1,"t":3,"v":{"i":"interacts with","name":"Q1 (interacts with) L"}},
  {"id":104,"s":3,"t":2,"v":{"i":"interacts with","name":"L (interacts with) Q2"}},
- {"id":109,"s":1,"t":1,"v":{"i":"interacts with","name":"Q1 (interacts with) Q1"}},
- {"id":110,"s":3,"t":3,"v":{"i":"interacts with","name":"L (interacts with) L"}}
+ {"id":109,"s":1,"t":1,"v":{"i":"interacts with","name":"Q1 (interacts with) Q1"}}
 ]},
 {"networkAttributes":[
  {"EdgeLimitExceeded":true,"name":"Interconnect query on network - TraversalCases","prov:wasDerivedFrom":"2f3cc7a5-748c-43b3-86f0-1935f95a1d22","prov:wasGeneratedBy":"NDEx Interconnect Query/v1.1 (Depth=2; Query terms=\"Q1 Q2\")"}

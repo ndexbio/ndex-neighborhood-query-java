@@ -15,7 +15,6 @@
  {"id":103,"s":1,"t":3,"v":{"i":"interacts with","name":"Q1 (interacts with) L"}},
  {"id":104,"s":3,"t":2,"v":{"i":"interacts with","name":"L (interacts with) Q2"}},
  {"id":109,"s":1,"t":1,"v":{"i":"interacts with","name":"Q1 (interacts with) Q1"}},
- {"id":110,"s":3,"t":3,"v":{"i":"interacts with","name":"L (interacts with) L"}},
  {"id":114,"s":1,"t":8,"v":{"i":"interacts with","name":"Q1 (interacts with) M"}},
  {"id":115,"s":8,"t":1,"v":{"i":"interacts with","name":"M (interacts with) Q1"}},
  {"id":116,"s":2,"t":8,"v":{"i":"interacts with","name":"Q2 (interacts with) M"}},

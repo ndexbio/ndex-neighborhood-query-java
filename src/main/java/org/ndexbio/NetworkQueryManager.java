@@ -743,20 +743,20 @@ public class NetworkQueryManager {
 			try (AspectIterator<EdgesElement> ei = new AspectIterator<>(netId,
 					EdgesElement.ASPECT_NAME, EdgesElement.class, pathPrefix )) {
 				while ( ei.hasNext()) {
-					if ( edgeLimit > 0 &&(finalEdgeIds.size() > edgeLimit) ) {
-						if ( this.errorOverLimit) {
-							writer.closeFragment();
-							writer.endAspectFragment();
-							writer.end(false, edgeLimitExceeded);
-							return;
-						}
-						limitIsOver = true;
-						break;
-					}
-					
 					EdgesElement edge = ei.next();					
 					if ((!finalEdgeIds.contains( edge.getId())) && 
 							finalNodes.contains(edge.getSource()) && finalNodes.contains(edge.getTarget())) {
+						// The limit is checked before the edge is written, so that the result never has more edges than the limit.
+						if ( edgeLimit > 0 && finalEdgeIds.size() >= edgeLimit ) {
+							if ( this.errorOverLimit) {
+								writer.closeFragment();
+								writer.endAspectFragment();
+								writer.end(false, edgeLimitExceeded);
+								return;
+							}
+							limitIsOver = true;
+							break;
+						}
 						writer.writeElement(edge);
 						finalEdgeIds.add(edge.getId());
 					}
@@ -1696,19 +1696,19 @@ public class NetworkQueryManager {
 			try (AspectIterator<CxEdge> ei = new AspectIterator<>(
 					pathPrefix + netId + "/aspects_cx2/" +CxEdge.ASPECT_NAME, CxEdge.class )) {
 				while ( ei.hasNext()) {
-					if ( edgeLimit > 0 &&(finalEdgeIds.size() > edgeLimit) ) {
-						if ( this.errorOverLimit) {
-							writer.endAspectFragment();
-							writer.printError(edgeLimitExceeded);
-							return;
-						}
-						limitIsOver = true;
-						break;
-					}
-					
 					CxEdge edge = ei.next();					
 					if ((!finalEdgeIds.contains( edge.getId())) && 
 							finalNodes.contains(edge.getSource()) && finalNodes.contains(edge.getTarget())) {
+						// The limit is checked before the edge is written, so that the result never has more edges than the limit.
+						if ( edgeLimit > 0 && finalEdgeIds.size() >= edgeLimit ) {
+							if ( this.errorOverLimit) {
+								writer.endAspectFragment();
+								writer.printError(edgeLimitExceeded);
+								return;
+							}
+							limitIsOver = true;
+							break;
+						}
 						writer.writeElementInFragment(edge);
 						finalEdgeIds.add(edge.getId());
 					}

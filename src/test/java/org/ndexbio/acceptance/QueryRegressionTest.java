@@ -99,8 +99,10 @@ public class QueryRegressionTest {
 				direct("Q1", "Q2"), interconnect("Q1", "Q2"), direct("Q1", "X"), interconnect("Q1", "X"),
 				// The interconnect query on Q1 and Q2 returns 13 edges: 11 that touch a query node
 				// and 2 that only join linking nodes.
+				// The last of them is the last edge of the network.
 				interconnect("Q1", "Q2").truncatedAt(5), interconnect("Q1", "Q2").truncatedAt(11),
-				interconnect("Q1", "Q2").failingOver(11), interconnect("Q1", "Q2").failingOver(13));
+				interconnect("Q1", "Q2").truncatedAt(12), interconnect("Q1", "Q2").failingOver(11),
+				interconnect("Q1", "Q2").failingOver(12), interconnect("Q1", "Q2").failingOver(13));
 
 		// Attributes of every type, citations, supports, function terms and visual properties
 		// of single nodes and edges, which have to follow the nodes and edges of the result.

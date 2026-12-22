@@ -16,8 +16,7 @@
  {"id":169,"s":157,"t":159,"v":{"i":"interacts with","name":"B (interacts with) F"}},
  {"id":171,"s":157,"t":165,"v":{"i":"interacts with","name":"B (interacts with) A"}},
  {"id":173,"s":163,"t":157,"v":{"i":"interacts with","name":"C (interacts with) B"}},
- {"id":179,"s":163,"t":165,"v":{"i":"interacts with","name":"C (interacts with) A"}},
- {"id":181,"s":165,"t":159,"v":{"i":"interacts with","name":"A (interacts with) F"}}
+ {"id":179,"s":163,"t":165,"v":{"i":"interacts with","name":"C (interacts with) A"}}
 ]},
 {"networkAttributes":[
  {"EdgeLimitExceeded":true,"name":"Interconnect query on network - NetworkQueryModes","prov:wasDerivedFrom":"5d186918-4dfd-11ef-a7fd-005056ae23aa","prov:wasGeneratedBy":"NDEx Interconnect Query/v1.1 (Depth=2; Query terms=\"A B\")"}

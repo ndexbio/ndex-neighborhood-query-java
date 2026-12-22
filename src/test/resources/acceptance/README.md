@@ -126,14 +126,6 @@ copied as a file.
 
 ## Recorded behaviour that differs from the documentation
 
-- **An interconnect result that is cut at the edge limit can have one edge more
-  than the limit.** `docs/api.md` says the result is truncated to `edgeLimit`
-  edges. On `query-modes`, the interconnect query on A and B with
-  `edgeLimit` 4 returns 5 edges, and on `traversal` the one on Q1 and Q2 returns
-  6 edges for a limit of 5 and 12 for a limit of 11, in CX1 and CX2
-  (`interconnect-*-limit*-truncate.*.json`). Neighborhood and direct queries
-  stop at the limit. When this is fixed, those files will change.
-
 - **In CX1, `prov:wasGeneratedBy` has a different form for two query types.**
   `docs/api.md` gives one pattern for both formats. CX2 results follow it. In
   CX1 a direct query writes `NDEx Direct Query/v1.1 (Query terms="...")`,
