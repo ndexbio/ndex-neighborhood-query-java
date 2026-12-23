@@ -248,7 +248,9 @@ a query failed, search the log for the reference.
 
 In a CX2 result, `visualEditorProperties` and `filterWidgets` are copied from
 their files without being read as elements. Their files are checked before they
-are copied, so a damaged one fails the query in the same way.
+are copied, so a damaged one fails the query in the same way. Such a file has to
+be one JSON list in UTF-8. A file in another encoding, such as UTF-16, counts as
+damaged. A byte order mark at the start of a UTF-8 file is left out of the result.
 
 The exception is when the result itself can no longer be written, for example
 because the caller closed the connection. Then the document just stops.

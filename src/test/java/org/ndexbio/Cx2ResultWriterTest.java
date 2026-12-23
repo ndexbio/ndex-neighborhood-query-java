@@ -2,21 +2,25 @@ package org.ndexbio;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.ndexbio.cx2.aspect.element.core.CxMetadata;
 import org.ndexbio.cx2.aspect.element.core.CxNode;
@@ -160,6 +164,59 @@ public class Cx2ResultWriterTest {
 	@MethodSource("damagedAspectFiles")
 	public void testDamagedAspectFileIsNotWritten(String stored) throws IOException, NdexException {
 		Path file = Files.writeString(dir.resolve("filterWidgets"), stored);
+		Cx2ResultWriter writer = new Cx2ResultWriter(out);
+		writer.writeMetadata(List.of(new CxMetadata(CxNode.ASPECT_NAME)));
+		byte[] writtenBefore = out.toByteArray();
+
+		assertThrows(JsonProcessingException.class, () -> writer.writeAspectFromAspectFile("filterWidgets", file.toString()));
+
+		assertArrayEquals(writtenBefore, out.toByteArray());
+		writer.endWithError(ERROR);
+		assertEquals(START + "," + METADATA + "," + FAILED_STATUS, document());
+	}
+
+	/**
+	 * Some programs put a byte order mark at the start of a UTF-8 file. A JSON parser skips it at the start of a
+	 * document, but an aspect file is copied into the middle of one, where it is not JSON. So it is left out.
+	 * Characters that are not ASCII are copied as they are.
+	 */
+	@Test
+	public void testByteOrderMarkOfAnAspectFileIsNotWritten() throws IOException, NdexException {
+		String stored = "[{\"widget\":\"degr\u00e9 \u86cb\u767d\"}]";
+		Path file = Files.writeString(dir.resolve("filterWidgets"), "\uFEFF" + stored);
+		assertArrayEquals(new byte[] {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF}, Arrays.copyOf(Files.readAllBytes(file), 3));
+		Cx2ResultWriter writer = new Cx2ResultWriter(out);
+		writer.writeMetadata(List.of(new CxMetadata(CxNode.ASPECT_NAME)));
+
+		writer.writeAspectFromAspectFile("filterWidgets", file.toString());
+		writer.finish();
+
+		String written = out.toString(StandardCharsets.UTF_8);
+		assertFalse(written.contains("\uFEFF"), written);
+		assertTrue(written.contains("{\"filterWidgets\":" + stored + "},"), written);
+		assertEquals(START + "," + METADATA + ",{\"filterWidgets\":" + stored + "},{\"status\":[{\"success\":true}]}]", document());
+	}
+
+	/** The same JSON list, which is fine in UTF-8, in other encodings. */
+	static Stream<Arguments> aspectFilesThatAreNotUtf8() {
+		String list = "[{\"widget\":\"degr\u00e9\"}]";
+		return Stream.of(
+				Arguments.of("UTF-16 with a byte order mark", list.getBytes(StandardCharsets.UTF_16)),
+				Arguments.of("UTF-16BE", list.getBytes(StandardCharsets.UTF_16BE)),
+				Arguments.of("UTF-16LE", list.getBytes(StandardCharsets.UTF_16LE)),
+				Arguments.of("UTF-32", list.getBytes(Charset.forName("UTF-32"))),
+				Arguments.of("ISO-8859-1", list.getBytes(StandardCharsets.ISO_8859_1)));
+	}
+
+	/**
+	 * The document is UTF-8, and an aspect file is copied into it, so the file has to be UTF-8 too. A JSON parser
+	 * that is given the bytes works out the encoding by itself and reads UTF-16 and UTF-32 as well, so the check
+	 * must not be left to it: the file that passed the check was then copied into the document as if it were UTF-8.
+	 */
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("aspectFilesThatAreNotUtf8")
+	public void testAspectFileThatIsNotUtf8IsNotWritten(String encoding, byte[] stored) throws IOException, NdexException {
+		Path file = Files.write(dir.resolve("filterWidgets"), stored);
 		Cx2ResultWriter writer = new Cx2ResultWriter(out);
 		writer.writeMetadata(List.of(new CxMetadata(CxNode.ASPECT_NAME)));
 		byte[] writtenBefore = out.toByteArray();

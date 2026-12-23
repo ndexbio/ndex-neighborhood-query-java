@@ -2,6 +2,9 @@ package org.ndexbio;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
@@ -30,6 +33,7 @@ class Cx2ResultWriter extends CXWriter {
 
 	/** Reads a file that has to be one JSON value and nothing after it. */
 	private static final ObjectReader JSON_READER = new ObjectMapper().reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+	private static final String BYTE_ORDER_MARK = "\uFEFF";
 
 	// The CXWriter writes the start of the document in the first of these calls.
 	private boolean started = false;
@@ -59,17 +63,36 @@ class Cx2ResultWriter extends CXWriter {
 	 * can't be read would leave a document that is not JSON, and that no status can repair. So 
 	 * here the file is read and checked first, and nothing is written when it is not a JSON list. 
 	 * The file is held in memory, which is fine for the small aspects that are copied this way.
+	 * <p>
+	 * The text that is checked is the text that is written. The file is decoded once, as UTF-8 
+	 * and nothing else, because that is what the document is. A JSON parser that is given the 
+	 * bytes also accepts UTF-16 and UTF-32, and skips a byte order mark, none of which can be 
+	 * copied into the middle of a UTF-8 document. A byte order mark at the start is left out.
 	 * 
-	 * @throws IOException if the file can't be read, or is not one JSON list and nothing else.
+	 * @throws IOException if the file can't be read, or is not one JSON list in UTF-8 and nothing else.
 	 */
 	@Override
 	public void writeAspectFromAspectFile(String aspectName, String aspectElementArrayFilePath)
 			throws NdexException, IOException {
-		byte[] content = Files.readAllBytes(Paths.get(aspectElementArrayFilePath));
+		String content = readUtf8(aspectName, Files.readAllBytes(Paths.get(aspectElementArrayFilePath)));
+		if (content.startsWith(BYTE_ORDER_MARK))
+			content = content.substring(BYTE_ORDER_MARK.length());
 		JsonNode elements = JSON_READER.readTree(content);
 		if (elements == null || !elements.isArray())
 			throw new JsonParseException((JsonParser) null, "The file of the aspect " + aspectName + " is not a JSON list.");
-		writeAspectFromJSONString(aspectName, new String(content, StandardCharsets.UTF_8));
+		writeAspectFromJSONString(aspectName, content);
+	}
+
+	/** Decodes bytes that have to be UTF-8. A sequence that is not, is an error and not replaced. */
+	private static String readUtf8(String aspectName, byte[] bytes) throws JsonParseException {
+		try {
+			return StandardCharsets.UTF_8.newDecoder()
+					.onMalformedInput(CodingErrorAction.REPORT)
+					.onUnmappableCharacter(CodingErrorAction.REPORT)
+					.decode(ByteBuffer.wrap(bytes)).toString();
+		} catch (CharacterCodingException e) {
+			throw new JsonParseException((JsonParser) null, "The file of the aspect " + aspectName + " is not UTF-8.", e);
+		}
 	}
 
 	@Override

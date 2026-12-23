@@ -112,6 +112,11 @@ public class MessageResourceTests {
 	private static final String FILTER_WIDGETS_NOT_A_LIST_NETWORK_ID = "0b0b0b0b-0000-4000-8000-000000000006";
 	private static final String UNREADABLE_FILTER_WIDGETS_NETWORK_ID = "0b0b0b0b-0000-4000-8000-000000000007";
 	private static final String FILTER_WIDGETS_LINK_TO_NOTHING_NETWORK_ID = "0b0b0b0b-0000-4000-8000-000000000008";
+	private static final String UTF16_FILTER_WIDGETS_NETWORK_ID = "0b0b0b0b-0000-4000-8000-00000000000a";
+	private static final String UTF16_VISUAL_EDITOR_PROPERTIES_NETWORK_ID = "0b0b0b0b-0000-4000-8000-00000000000b";
+
+	/** A copy of {@link #NETWORK_ID} in which the CX2 files of the aspects that are copied are UTF-8 with a byte order mark. */
+	private static final String BYTE_ORDER_MARK_NETWORK_ID = "0b0b0b0b-0000-4000-8000-00000000000c";
 
 	/** A copy of {@link #NETWORK_ID} with a filterWidgets aspect, which no network in the test resources has. */
 	private static final String FILTER_WIDGETS_NETWORK_ID = "0b0b0b0b-0000-4000-8000-000000000009";
@@ -207,6 +212,14 @@ public class MessageResourceTests {
 		cx2Aspect(UNREADABLE_FILTER_WIDGETS_NETWORK_ID, "filterWidgets").toFile().setReadable(false);
 		Files.createSymbolicLink(cx2Aspect(FILTER_WIDGETS_LINK_TO_NOTHING_NETWORK_ID, "filterWidgets"), Paths.get("not-there"));
 		Files.writeString(cx2Aspect(FILTER_WIDGETS_NETWORK_ID, "filterWidgets"), FILTER_WIDGETS);
+		for (String networkId : List.of(UTF16_FILTER_WIDGETS_NETWORK_ID, UTF16_VISUAL_EDITOR_PROPERTIES_NETWORK_ID, BYTE_ORDER_MARK_NETWORK_ID)) {
+			copyAspects(NETWORK_ID, networkId);
+		}
+		Files.writeString(cx2Aspect(UTF16_FILTER_WIDGETS_NETWORK_ID, "filterWidgets"), FILTER_WIDGETS, StandardCharsets.UTF_16);
+		visualEditorProperties = cx2Aspect(UTF16_VISUAL_EDITOR_PROPERTIES_NETWORK_ID, "visualEditorProperties");
+		Files.writeString(visualEditorProperties, stored, StandardCharsets.UTF_16);
+		Files.writeString(cx2Aspect(BYTE_ORDER_MARK_NETWORK_ID, "filterWidgets"), "\uFEFF" + FILTER_WIDGETS);
+		Files.writeString(cx2Aspect(BYTE_ORDER_MARK_NETWORK_ID, "visualEditorProperties"), "\uFEFF" + stored);
 		NetworkQueryManager.setDataFilePathPrefix(dataDir.toString() + File.separator);
 
 		server = App.createServer(0, TestApplication.class);
@@ -724,11 +737,31 @@ public class MessageResourceTests {
 		}
 	}
 
+	/**
+	 * A byte order mark at the start of the file of a copied aspect is fine for a JSON parser, but it would end up
+	 * in the middle of the result, where it is not JSON. The aspect is copied without it.
+	 */
+	@Test
+	public void testByteOrderMarkOfCopiedAspectIsLeftOut() throws Exception {
+		List<HttpResponse<String>> responses = queryAllEndpoints(BYTE_ORDER_MARK_NETWORK_ID);
+
+		for (HttpResponse<String> response : List.of(responses.get(1), responses.get(3))) {
+			assertEquals(200, response.statusCode());
+			assertFalse(response.body().contains("\uFEFF"), response::body);
+			JsonNode cx = STRICT_READER.readTree(response.body());
+			assertSuccess(cx);
+			assertEquals(MAPPER.readTree(FILTER_WIDGETS).get(0), aspect(cx, "filterWidgets").get(0));
+			assertEquals(aspect(completeResult(queryAllEndpoints(NETWORK_ID).get(1)), "visualEditorProperties"), aspect(cx, "visualEditorProperties"));
+		}
+	}
+
 	static Stream<Arguments> networksWithDamagedCopiedAspect() {
 		return Stream.of(
 				Arguments.of(TRUNCATED_VISUAL_EDITOR_PROPERTIES_NETWORK_ID, "visualEditorProperties", PARSE_FAILURE),
 				Arguments.of(TRUNCATED_FILTER_WIDGETS_NETWORK_ID, "filterWidgets", PARSE_FAILURE),
 				Arguments.of(FILTER_WIDGETS_NOT_A_LIST_NETWORK_ID, "filterWidgets", PARSE_FAILURE),
+				Arguments.of(UTF16_FILTER_WIDGETS_NETWORK_ID, "filterWidgets", PARSE_FAILURE),
+				Arguments.of(UTF16_VISUAL_EDITOR_PROPERTIES_NETWORK_ID, "visualEditorProperties", PARSE_FAILURE),
 				Arguments.of(UNREADABLE_FILTER_WIDGETS_NETWORK_ID, "filterWidgets", READ_FAILURE),
 				Arguments.of(FILTER_WIDGETS_LINK_TO_NOTHING_NETWORK_ID, "filterWidgets", READ_FAILURE));
 	}
