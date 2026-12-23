@@ -235,8 +235,10 @@ only what belongs to a returned node or edge.
 
 - **Attributes.** Node and edge attributes of returned elements. In CX2 they
   are part of the node and edge objects; in CX1 they are separate aspects.
-- **Linked aspects.** Function terms, citations and supports. A citation or
-  support is kept only if a returned node or edge refers to it.
+- **Linked aspects.** Function terms, citations and supports. A support is kept
+  only if a returned node or edge refers to it. A citation is kept if a returned
+  node or edge refers to it, or if a support that is kept does. The citations
+  are written last, after the supports.
 - **Visual properties.** Network-wide styles are copied as they are. Styles that
   apply to a single node or edge are kept only for returned elements.
 - **Network attributes.** Copied, with the changes below.

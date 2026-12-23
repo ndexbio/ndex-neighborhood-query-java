@@ -88,7 +88,8 @@ public class CxResultTest {
 				"The field po of nodeCitations refers to nodes that are not in the result");
 		assertRejected(Format.CX1, cx1(metaData, NODES_7_AND_9, "{\"nodeCitations\":[{\"po\":[7],\"citations\":[1]}]}", SUCCESS),
 				"The field citations of nodeCitations refers to citations that are not in the result");
-		// What a query returns for a node with a support, when nothing in the result is linked to the citation of that support.
+		// A support without the citation it refers to. A query returned this for a node with a support, when no node
+		// or edge of the result was linked to that citation.
 		assertRejected(Format.CX1, cx1(metaData, NODES_7_AND_9, "{\"nodeSupports\":[{\"po\":[7],\"supports\":[1]}]}",
 				"{\"supports\":[{\"@id\":1,\"text\":\"with a citation\",\"citation\":1}]}", SUCCESS),
 				"The field citation of supports refers to citations that are not in the result");

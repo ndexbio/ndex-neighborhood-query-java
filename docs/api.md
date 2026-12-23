@@ -188,7 +188,8 @@ itself be a query result.
 
 ### What is copied from the queried network
 
-Elements are kept only when they belong to a returned node or edge.
+Elements are kept only when they belong to a returned node or edge. A citation
+is also kept when a returned support refers to it.
 
 | Format | Aspects copied |
 |---|---|

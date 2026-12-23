@@ -320,6 +320,7 @@ public class QueryAcceptanceTest {
 	 *   citations     1: nodes Beta and Gamma, edges 11 and 14    2: node Delta, edge 13
 	 *                 3: edges 11 and 14                          4: nothing
 	 *   supports      1: node Alpha    2: node Delta, edge 12     3: edge 12    4: nothing
+	 *                 Supports 1 and 3 refer to citations 1 and 3. Supports 2 and 4 refer to none.
 	 *   function terms on Gamma and Delta
 	 *   visual properties of their own on nodes Alpha and Delta and on edges 13 and 14
 	 */
@@ -358,6 +359,24 @@ public class QueryAcceptanceTest {
 		assertEquals(Set.of(3L), result.longs("functionTerms", "po"), "nodes with function terms");
 		assertEquals(Set.of(ANNOTATED.nodeId("Alpha")), elementsWithOwnVisualProperties(result, format, "nodes"));
 		assertEquals(Set.of(13L), elementsWithOwnVisualProperties(result, format, "edges"));
+	}
+
+	/**
+	 * The result is Alpha alone. Support 1 comes with Alpha, and citation 1 comes with the support,
+	 * which refers to it. No node or edge of the result is linked to that citation.
+	 */
+	@ParameterizedTest
+	@EnumSource(Format.class)
+	public void testCitationOfASupportComesWithTheSupport(Format format) throws Exception {
+		CxResult result = service.run(ANNOTATED, direct("Alpha").as(format));
+
+		assertResult(result, ANNOTATED, "Alpha", Set.of(), "Alpha");
+		assertEquals(Set.of(), result.longs("nodeCitations", "po"), "nodes with citations");
+		assertEquals(Set.of(), result.longs("edgeCitations", "po"), "edges with citations");
+		assertEquals(Set.of(1L), result.longs("nodeSupports", "po"), "nodes with supports");
+		assertEquals(Set.of(1L), result.longs("supports", "@id"), "supports");
+		assertEquals(Set.of(1L), result.longs("supports", "citation"), "citations that the supports refer to");
+		assertEquals(Set.of(1L), result.longs("citations", "@id"), "citations");
 	}
 
 	/**
