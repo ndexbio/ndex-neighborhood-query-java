@@ -485,6 +485,8 @@ public class NetworkQueryManager {
 		}	
 		
 		
+		// The citations of the result: the ones that its nodes and edges are linked to, and the ones
+		// that its supports refer to. They are written last, when the supports are known.
 		Set<Long> citationIds = new TreeSet<> ();
 		
 		//process citation links aspects
@@ -544,30 +546,6 @@ public class NetworkQueryManager {
 		}	
 				
 			
-		if( !citationIds.isEmpty()) {
-			long citationCntr = 0;
-			writer.startAspectFragment(CitationElement.ASPECT_NAME);
-			writer.openFragment();
-			try (AspectIterator<CitationElement> ei = new AspectIterator<>(netId,
-				CitationElement.ASPECT_NAME, CitationElement.class, pathPrefix)) {
-				while (ei.hasNext()) {
-					CitationElement ft = ei.next();
-					if ( citationIds.contains(ft.getId())) {
-						writer.writeElement(ft);
-						if (ft.getId() > citationCntr)
-							citationCntr = ft.getId();
-					}	
-				}	
-			}
-			
-			writer.closeFragment();
-			writer.endAspectFragment();
-			MetaDataElement mde = new MetaDataElement(CitationElement.ASPECT_NAME,mdeVer);
-			mde.setElementCount(writer.getFragmentLength());
-			mde.setIdCounter(citationCntr);
-			postmd.add(mde);
-		}	
-
 		// support and related aspects
 		Set<Long> supportIds = new TreeSet<> ();
 		
@@ -638,6 +616,9 @@ public class NetworkQueryManager {
 					SupportElement ft = ei.next();
 					if ( supportIds.contains(ft.getId())) {
 						writer.writeElement(ft);
+						// A support comes with the citation it refers to. It can do without one.
+						if ( ft.getCitationId() != null)
+							citationIds.add(ft.getCitationId());
 						if ( supportCntr < ft.getId())
 							supportCntr=ft.getId();
 					}	
@@ -652,6 +633,30 @@ public class NetworkQueryManager {
 			postmd.add(mde);
 					
 		}
+
+		if( !citationIds.isEmpty()) {
+			long citationCntr = 0;
+			writer.startAspectFragment(CitationElement.ASPECT_NAME);
+			writer.openFragment();
+			try (AspectIterator<CitationElement> ei = new AspectIterator<>(netId,
+				CitationElement.ASPECT_NAME, CitationElement.class, pathPrefix)) {
+				while (ei.hasNext()) {
+					CitationElement ft = ei.next();
+					if ( citationIds.contains(ft.getId())) {
+						writer.writeElement(ft);
+						if (ft.getId() > citationCntr)
+							citationCntr = ft.getId();
+					}	
+				}	
+			}
+			
+			writer.closeFragment();
+			writer.endAspectFragment();
+			MetaDataElement mde = new MetaDataElement(CitationElement.ASPECT_NAME,mdeVer);
+			mde.setElementCount(writer.getFragmentLength());
+			mde.setIdCounter(citationCntr);
+			postmd.add(mde);
+		}	
 	}
 	
 	
@@ -1460,6 +1465,8 @@ public class NetworkQueryManager {
 		}	
 		
 		
+		// The citations of the result: the ones that its nodes and edges are linked to, and the ones
+		// that its supports refer to. They are written last, when the supports are known.
 		Set<Long> citationIds = new TreeSet<> ();
 		
 		//process citation links aspects
@@ -1509,24 +1516,6 @@ public class NetworkQueryManager {
 		}	
 				
 			
-		if( !citationIds.isEmpty()) {
-			long citationCntr = 0;
-			writer.startAspectFragment(CitationElement.ASPECT_NAME);
-			try (AspectIterator<CitationElement> ei = new AspectIterator<>(
-					pathPrefix + netId + "/aspects_cx2/" + CitationElement.ASPECT_NAME, CitationElement.class)) {
-				while (ei.hasNext()) {
-					CitationElement ft = ei.next();
-					if ( citationIds.contains(ft.getId())) {
-						writer.writeCx1ElementInFragment(ft);
-						if (ft.getId() > citationCntr)
-							citationCntr = ft.getId();
-					}	
-				}	
-			}
-			
-			writer.endAspectFragment();
-		}	
-
 		// support and related aspects
 		Set<Long> supportIds = new TreeSet<> ();
 		
@@ -1587,6 +1576,9 @@ public class NetworkQueryManager {
 					SupportElement ft = ei.next();
 					if ( supportIds.contains(ft.getId())) {
 						writer.writeCx1ElementInFragment(ft);
+						// A support comes with the citation it refers to. It can do without one.
+						if ( ft.getCitationId() != null)
+							citationIds.add(ft.getCitationId());
 						if ( supportCntr < ft.getId())
 							supportCntr=ft.getId();
 					}	
@@ -1596,6 +1588,24 @@ public class NetworkQueryManager {
 			writer.endAspectFragment();
 					
 		}
+
+		if( !citationIds.isEmpty()) {
+			long citationCntr = 0;
+			writer.startAspectFragment(CitationElement.ASPECT_NAME);
+			try (AspectIterator<CitationElement> ei = new AspectIterator<>(
+					pathPrefix + netId + "/aspects_cx2/" + CitationElement.ASPECT_NAME, CitationElement.class)) {
+				while (ei.hasNext()) {
+					CitationElement ft = ei.next();
+					if ( citationIds.contains(ft.getId())) {
+						writer.writeCx1ElementInFragment(ft);
+						if (ft.getId() > citationCntr)
+							citationCntr = ft.getId();
+					}	
+				}	
+			}
+			
+			writer.endAspectFragment();
+		}	
 	}
 	
 	

@@ -113,7 +113,9 @@ public class QueryRegressionTest {
 		// of single nodes and edges, which have to follow the nodes and edges of the result.
 		add(cases, ANNOTATED,
 				neighborhood(1, "Beta"), neighborhood(1, "Gamma"), neighborhood(1, "Delta"), adjacent(1, "Alpha"),
-				direct("Alpha", "Beta"), interconnect("Beta", "Gamma"));
+				direct("Alpha", "Beta"), interconnect("Beta", "Gamma"),
+				// Alpha has a support, and in this result only the support refers to the citation of that support.
+				direct("Alpha"));
 		addCx2(cases, ANNOTATED, neighborhood(1, "Gamma").keepingCoordinates());
 
 		add(cases, NODES_ONLY, neighborhood(1, "Solo1"), direct("Solo1", "Solo2"), interconnect("Solo1", "Solo2"));
