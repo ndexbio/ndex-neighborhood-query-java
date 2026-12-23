@@ -48,7 +48,7 @@ All classes are in the `org.ndexbio` package.
 | `MessageResource` | The REST endpoints. Resolves the starting nodes, starts a writer thread, and returns the stream |
 | `NetworkQueryManager` | The query engine. One instance per request. Reads aspect files and writes the result network |
 | `SingleNetworkSolrIdxManager` | Wraps the Solr client for one network's core |
-| `DefaultExceptionMapper`, `BadRequestExceptionMapper` | Turn exceptions thrown before streaming starts into JSON error responses |
+| `DefaultExceptionMapper`, `BadRequestExceptionMapper`, `ObjectNotFoundExceptionMapper` | Turn exceptions thrown before streaming starts into JSON error responses |
 | `NdexDefaultResponseFilter` | Adds CORS headers. It is not registered in `NeighborhoodQueryApplication`, so it is not active |
 
 The shared data model (CX and CX2 element classes, `AspectIterator`, the CX
@@ -97,6 +97,7 @@ sequenceDiagram
     participant D as Aspect files
 
     C->>R: POST /network/{id}/query
+    R->>D: is the aspect directory there? If not, 404
     alt nodeIds given
         R->>R: use nodeIds
     else searchString given
@@ -114,9 +115,10 @@ sequenceDiagram
     W->>W: close pipe
 ```
 
-1. `MessageResource` receives the request and works out the starting node ids:
-   the `nodeIds` from the body if present, otherwise a Solr search with
-   `searchString`.
+1. `MessageResource` receives the request. If the network has no aspect
+   directory for the format of the result, it returns `404`. Otherwise it works
+   out the starting node ids: the `nodeIds` from the body if present, otherwise
+   a Solr search with `searchString`.
 2. If there are no starting nodes, it returns an empty network at once.
 3. Otherwise it creates a pipe, starts a new thread that will write the result
    into the pipe, and returns the read end of the pipe as the response body.
@@ -137,8 +139,15 @@ The `200` status is sent at step 3, before the query has run. Anything that goes
 wrong afterwards cannot change the status:
 
 - An edge-limit error is written into the result as a failed status element.
-- An exception in the writer thread is printed to the log, and the response
-  simply ends. The client receives an incomplete document.
+- An exception in the query is also written into the result as a failed status
+  element. `Cx1ResultWriter` and `Cx2ResultWriter` keep track of how far the
+  document has got, so `NetworkQueryManager` can close what is open and end
+  the document wherever the query fails. The writer thread logs the exception.
+  Only when the pipe itself can't be written to does the response simply end.
+
+This is why `MessageResource` checks that the network is on disk before step 3:
+it is the one failure that can be found, and reported as `404`, while the
+status can still be chosen.
 
 Callers therefore have to check the status element at the end of the document
 rather than the HTTP status. See the [API reference](api.md#errors-and-special-cases).
@@ -274,7 +283,7 @@ lists the visible differences.
 | Stream aspect files instead of loading a graph | Memory use does not grow with network size | Each query step is a full scan of the edges file; there is no index on edges |
 | One new thread per request | Simple way to feed a streamed response | No thread pool and no limit on concurrent queries |
 | Status sent before the query runs | The result can be streamed | Failures during a query cannot be reported through the HTTP status |
-| Aspect list taken from the directory listing | No dependency on a metadata file | A missing network directory makes the query fail after the `200` is sent |
+| Aspect list taken from the directory listing | No dependency on a metadata file | The directory has to be checked before the `200` is sent, and a directory that disappears after the check fails the query |
 | Data directory held in a static field | Set once at startup | One data directory per process; tests have to set and restore it |
 | Solr URL hard-coded | Nothing to configure when Solr is on the same host | Cannot point at another Solr without a code change |
 | Separate CX1 and CX2 implementations | Each format is written with its own writer and element classes | Fixes have to be made twice; behaviour differs between formats |

@@ -1,8 +1,10 @@
 package org.ndexbio;
 
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.file.FileSystemException;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collection;
@@ -56,7 +58,10 @@ import org.ndexbio.model.tools.EdgeFilter;
 import org.ndexbio.model.tools.NodeDegreeHelper;
 
 
+import com.fasterxml.jackson.core.JsonParseException;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.RuntimeJsonMappingException;
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -82,6 +87,7 @@ public class NetworkQueryManager {
 	private boolean errorOverLimit;
 	private boolean directOnly;
 	private String searchTerms;
+	private final String failureReference = UUID.randomUUID().toString().substring(0, 8);
 	
 	public NetworkQueryManager (UUID networkId, SimplePathQuery query) {
 	
@@ -96,15 +102,94 @@ public class NetworkQueryManager {
 	public static void setDataFilePathPrefix(String path) {
 		pathPrefix = path;
 	}
+
+	/**
+	 * Tells if a network can be queried in a format. A query on a network without the aspect 
+	 * directory of the format fails, so this is checked before the response is started.
+	 * @param networkId the UUID of the network.
+	 * @param cx2 true for the CX2 aspects, which the queries with CX2 output read; false for the CX1 aspects.
+	 * @return true if the aspect directory of that format is in the data directory.
+	 */
+	public static boolean hasAspects(UUID networkId, boolean cx2) {
+		return new File(pathPrefix + networkId + (cx2 ? "/aspects_cx2" : "/aspects")).isDirectory();
+	}
+
+	/**
+	 * The reference that is written into the result when this query fails. Whoever logs the 
+	 * failure logs the reference with it, so that a failure a client reports can be found in the log.
+	 * @return 8 hexadecimal digits.
+	 */
+	public String getFailureReference() {
+		return failureReference;
+	}
+
+	/**
+	 * The error that ends the result of a failed query. The result is passed on to the clients of 
+	 * NDEx, and the text of an exception can hold file paths of the server, class names and values 
+	 * of the network. So nothing of the exception is in the error: it is one of three fixed 
+	 * sentences, chosen by the kind of exception, and the reference that the failure is logged with.
+	 */
+	static String errorMessageFor(Exception failure, String reference) {
+		String reason;
+		if (isCausedBy(failure, JsonParseException.class) || isCausedBy(failure, MismatchedInputException.class)
+				|| isCausedBy(failure, RuntimeJsonMappingException.class))
+			// These are only thrown when JSON is read. An element that can't be written is an internal error.
+			reason = "The query failed because an aspect file of the network could not be parsed.";
+		else if (isCausedBy(failure, FileNotFoundException.class) || isCausedBy(failure, FileSystemException.class))
+			reason = "The query failed because the aspect files of the network could not be read.";
+		else
+			reason = "The query failed on the server with an internal error.";
+		return reason + " The result is incomplete. Reference: " + reference;
+	}
+
+	private static boolean isCausedBy(Throwable failure, Class<? extends Throwable> type) {
+		for (Throwable t = failure; t != null; t = t.getCause()) {
+			if (type.isInstance(t))
+				return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Ends the result of a failed query with a failed status, so that the caller, which already 
+	 * has the HTTP status 200, can tell that the result is incomplete. 
+	 */
+	private void endWithError(Cx1ResultWriter writer, Exception failure) {
+		try {
+			writer.endWithError(errorMessageFor(failure, failureReference));
+		} catch (IOException | RuntimeException e) {
+			// The output can no longer be written to. The caller reports the original failure.
+			failure.addSuppressed(e);
+		}
+	}
+
+	private void endWithError(Cx2ResultWriter writer, Exception failure) {
+		try {
+			writer.endWithError(errorMessageFor(failure, failureReference));
+		} catch (IOException | NdexException | RuntimeException e) {
+			// The output can no longer be written to. The caller reports the original failure.
+			failure.addSuppressed(e);
+		}
+	}
 		
 	/**
-	 * Neighbourhood query
+	 * Neighbourhood query. If the query fails, the result is ended with a failed status 
+	 * before the exception is thrown, so that what is in the output is a complete document.
 	 * @param out
 	 * @param nodeIds
 	 * @throws IOException
-	 * @throws BadRequestException 
 	 */
 	public void neighbourhoodQuery(OutputStream out, Set<Long> nodeIds) throws IOException {
+		Cx1ResultWriter writer = new Cx1ResultWriter(out);
+		try {
+			neighbourhoodQuery(writer, nodeIds);
+		} catch (IOException | RuntimeException e) {
+			endWithError(writer, e);
+			throw e;
+		}
+	}
+
+	private void neighbourhoodQuery(NdexCXNetworkWriter writer, Set<Long> nodeIds) throws IOException {
 		long t1 = Calendar.getInstance().getTimeInMillis();
 		Set<Long> edgeIds = new TreeSet<> ();
 		usingOldVisualPropertyAspect = false;
@@ -112,7 +197,6 @@ public class NetworkQueryManager {
 		boolean limitIsOver = false;
 		Set<Long> queryNodeIds = new HashSet<>(nodeIds);
 		
-		NdexCXNetworkWriter writer = new NdexCXNetworkWriter(out, true);
 		MetaDataCollection md = prepareMetadata() ;
 		writer.start();
 		writer.writeMetadata(md);
@@ -558,11 +642,13 @@ public class NetworkQueryManager {
 	}
 	
 	
-	private MetaDataCollection prepareMetadata() {
+	private MetaDataCollection prepareMetadata() throws FileNotFoundException {
 		MetaDataCollection md = new MetaDataCollection();
 		boolean hasNodeAttributes = false;
 		File dir = new File(pathPrefix+netId+"/aspects");
 		  File[] directoryListing = dir.listFiles();
+		  if (directoryListing == null)
+			  throw new FileNotFoundException("Network " + netId + " has no CX1 aspects on disk.");
 		  for (File child : directoryListing) {
 			  String aspName = child.getName();
 			  MetaDataElement e;
@@ -581,13 +667,15 @@ public class NetworkQueryManager {
 		  return md;
 	}
 	
-	private List<CxMetadata> prepareMetadataCX2() {
+	private List<CxMetadata> prepareMetadataCX2() throws FileNotFoundException {
 		List<CxMetadata> md = new ArrayList<>();
 		
 		boolean hasNetworkAttributes = false;
 		
 		File dir = new File(pathPrefix+netId+"/aspects_cx2");
 		  File[] directoryListing = dir.listFiles();
+		  if (directoryListing == null)
+			  throw new FileNotFoundException("Network " + netId + " has no CX2 aspects on disk.");
 		  for (File child : directoryListing) {
 			  String aspName = child.getName();
 			  CxMetadata e = new CxMetadata (aspName);
@@ -601,21 +689,40 @@ public class NetworkQueryManager {
 		  return md;
 	}
 	
+	/**
+	 * Direct query when the search depth is 1, interconnect query when it is 2 or more. A query 
+	 * that fails ends its result in the same way as {@link #neighbourhoodQuery(OutputStream, Set)}.
+	 */
 	public void interConnectQuery(OutputStream out, Set<Long> nodeIds) throws IOException {
-		if (this.depth >=2 ) {
-			oneStepInterConnectQuery(out,nodeIds);
-		} else 
-			directConnectQuery(out,nodeIds);
+		Cx1ResultWriter writer = new Cx1ResultWriter(out);
+		try {
+			if (this.depth >=2 ) {
+				oneStepInterConnectQuery(writer,nodeIds);
+			} else 
+				directConnectQuery(writer,nodeIds);
+		} catch (IOException | RuntimeException e) {
+			endWithError(writer, e);
+			throw e;
+		}
 	}
 	
+	/**
+	 * CX2 version of {@link #interConnectQuery(OutputStream, Set)}.
+	 */
 	public void interConnectQueryCX2(OutputStream out, Set<Long> nodeIds, boolean preserveNodeCoordinates) throws IOException, NdexException {
-		if (this.depth >=2 ) {
-			oneStepInterConnectQueryCX2(out,nodeIds, preserveNodeCoordinates);
-		} else 
-			directConnectQueryCX2(out,nodeIds, preserveNodeCoordinates);
+		Cx2ResultWriter writer = new Cx2ResultWriter(out);
+		try {
+			if (this.depth >=2 ) {
+				oneStepInterConnectQueryCX2(writer,nodeIds, preserveNodeCoordinates);
+			} else 
+				directConnectQueryCX2(writer,nodeIds, preserveNodeCoordinates);
+		} catch (IOException | NdexException | RuntimeException e) {
+			endWithError(writer, e);
+			throw e;
+		}
 	}
 	
-	private void oneStepInterConnectQuery(OutputStream out, Set<Long> nodeIds ) throws IOException {
+	private void oneStepInterConnectQuery(NdexCXNetworkWriter writer, Set<Long> nodeIds ) throws IOException {
 		long t1 = Calendar.getInstance().getTimeInMillis();
 		Map<Long, EdgesElement> edgeTable = new TreeMap<> ();
 		
@@ -626,7 +733,6 @@ public class NetworkQueryManager {
 
 		usingOldVisualPropertyAspect = false;
 		
-		NdexCXNetworkWriter writer = new NdexCXNetworkWriter(out, true);
 		MetaDataCollection md = prepareMetadata() ;
 		writer.start();
 		writer.writeMetadata(md);
@@ -818,7 +924,7 @@ public class NetworkQueryManager {
 				new Object[]{});
 	}
 
-	private void directConnectQuery(OutputStream out, Set<Long> nodeIds ) throws IOException {
+	private void directConnectQuery(NdexCXNetworkWriter writer, Set<Long> nodeIds ) throws IOException {
 		long t1 = Calendar.getInstance().getTimeInMillis();
 		
 		Set<Long> edgeIds = new TreeSet<> ();
@@ -827,7 +933,6 @@ public class NetworkQueryManager {
 		
 		usingOldVisualPropertyAspect = false;
 		
-		NdexCXNetworkWriter writer = new NdexCXNetworkWriter(out, true);
 		MetaDataCollection md = prepareMetadata() ;
 		writer.start();
 		writer.writeMetadata(md);
@@ -962,12 +1067,24 @@ public class NetworkQueryManager {
 	
 	/**
 	 * CX2 version of neighborhood query. This function returns writes the result network in CX2 format to the output stream. 
+	 * If the query fails, the result is ended with the error element of CX2 before the exception is thrown.
 	 * @param out
 	 * @param nodeIds
 	 * @throws IOException
 	 * @throws NdexException 
 	 */
 	public void neighbourhoodQueryCX2(OutputStream out, Set<Long> nodeIds, 
+			boolean preserveNodeCoordinates) throws IOException, NdexException {
+		Cx2ResultWriter writer = new Cx2ResultWriter(out);
+		try {
+			neighbourhoodQueryCX2(writer, nodeIds, preserveNodeCoordinates);
+		} catch (IOException | NdexException | RuntimeException e) {
+			endWithError(writer, e);
+			throw e;
+		}
+	}
+
+	private void neighbourhoodQueryCX2(CXWriter writer, Set<Long> nodeIds, 
 			boolean preserveNodeCoordinates) throws IOException, NdexException {
 		long t1 = Calendar.getInstance().getTimeInMillis();
 		Set<Long> edgeIds = new TreeSet<> ();
@@ -978,7 +1095,6 @@ public class NetworkQueryManager {
 		String queryName = directOnly ? "Adjacent" : "Neighborhood" ;
 
 		
-		CXWriter writer = new CXWriter(out, true);
 		List<CxMetadata> md = prepareMetadataCX2() ;
 		writer.writeMetadata(md);
 				
@@ -1455,7 +1571,7 @@ public class NetworkQueryManager {
 	}
 	
 	
-	private void directConnectQueryCX2(OutputStream out, Set<Long> nodeIds, boolean preserveNodeCoordinates ) throws IOException, NdexException {
+	private void directConnectQueryCX2(CXWriter writer, Set<Long> nodeIds, boolean preserveNodeCoordinates ) throws IOException, NdexException {
 		long t1 = Calendar.getInstance().getTimeInMillis();
 		
 		Set<Long> edgeIds = new TreeSet<> ();
@@ -1463,7 +1579,6 @@ public class NetworkQueryManager {
 		String queryName = "Direct";
 
 				
-		CXWriter writer = new CXWriter(out, true);
 		List<CxMetadata> md = prepareMetadataCX2() ;
 		writer.writeMetadata(md);
 		
@@ -1559,7 +1674,7 @@ public class NetworkQueryManager {
 				new Object[]{});
 	}
 
-	private void oneStepInterConnectQueryCX2(OutputStream out, Set<Long> nodeIds, boolean preserveNodeCoordinates ) throws IOException, NdexException {
+	private void oneStepInterConnectQueryCX2(CXWriter writer, Set<Long> nodeIds, boolean preserveNodeCoordinates ) throws IOException, NdexException {
 		long t1 = Calendar.getInstance().getTimeInMillis();
 		Map<Long, CxEdge> edgeTable = new TreeMap<> ();
 		String queryName = "Interconnect";
@@ -1569,7 +1684,6 @@ public class NetworkQueryManager {
 		
 		//Set<Long> queryNodeIds = new HashSet<>(nodeIds);
 		
-		CXWriter writer = new CXWriter(out, true);
 		List<CxMetadata> md = prepareMetadataCX2() ;
 		writer.writeMetadata(md);
 	
@@ -1780,7 +1894,8 @@ public class NetworkQueryManager {
 		if (nodeIds == null)
 			throw new NdexException("Node Ids are missing in the query object.");
 				
-		CXWriter writer = new CXWriter(out, true);
+		// This writer checks the aspect files that are copied into the result as they are.
+		CXWriter writer = new Cx2ResultWriter(out);
 		List<CxMetadata> md = prepareMetadataCX2() ;
 		writer.writeMetadata(md);
 		

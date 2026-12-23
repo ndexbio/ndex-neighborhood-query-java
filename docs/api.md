@@ -110,6 +110,9 @@ whether the query succeeded. **Always check the last element of the document.**
 | CX1 | `{"status":[{"error":"","success":true}]}` |
 | CX2 | `{"status":[{"success":true}]}` |
 
+A result that is not complete ends with a failed status instead. See
+[Edge limit](#edge-limit) and [Failures while the query runs](#failures-while-the-query-runs).
+
 ### What the service adds to the result
 
 | Addition | CX1 | CX2 |
@@ -217,6 +220,41 @@ When `edgeLimit` is greater than `0` and the query finds more edges than that:
 
 Note that the CX2 error element is not wrapped in `"status"`.
 
+## Failures while the query runs
+
+A query can fail after the `200` has been sent, for example because an aspect
+file of the network cannot be parsed. The result is then still one valid JSON
+document. It keeps the elements that were written before the failure, and it
+ends with a failed status:
+
+| Format | Last element after a failure |
+|---|---|
+| CX1 | `{"status":[{"error":"<message>","success":false}]}` |
+| CX2 | `{"success":false,"error":"<message>"}` |
+
+The message is one of three sentences, followed by
+`The result is incomplete. Reference: <8 hexadecimal digits>`:
+
+| Failure | Message starts with |
+|---|---|
+| An aspect file is not valid JSON, or does not hold the elements of its aspect | `The query failed because an aspect file of the network could not be parsed.` |
+| The aspect directory is gone, or an aspect file can't be read | `The query failed because the aspect files of the network could not be read.` |
+| Anything else | `The query failed on the server with an internal error.` |
+
+Nothing of the exception is in the message: no file path, no class name and no
+value of the network. The exception and its stack trace are written to the log
+of the service, in an `ERROR` line that has the same reference. To find out why
+a query failed, search the log for the reference.
+
+In a CX2 result, `visualEditorProperties` and `filterWidgets` are copied from
+their files without being read as elements. Their files are checked before they
+are copied, so a damaged one fails the query in the same way. Such a file has to
+be one JSON list in UTF-8. A file in another encoding, such as UTF-16, counts as
+damaged. A byte order mark at the start of a UTF-8 file is left out of the result.
+
+The exception is when the result itself can no longer be written, for example
+because the caller closed the connection. Then the document just stops.
+
 ## Errors and special cases
 
 | Situation | HTTP status | Body |
@@ -229,8 +267,15 @@ Note that the CX2 error element is not wrapped in `"status"`.
 | Wrong HTTP method, for example `GET` on a query endpoint | `500` | Error object |
 | `nodeIds` is empty, or the search matches no nodes | `200` | An empty CX1 network, even when `outputCX2=true` |
 | None of the `nodeIds` exist in the network | `200` | A valid result with no nodes and no edges |
-| `networkId` is a valid UUID but has no data on disk | `200` | Empty body |
-| The query fails after streaming has started | `200` | Incomplete document with no status element |
+| `networkId` is a valid UUID but the network is not on disk | `404` | Error object, with the error code `NDEx_Object_Not_Found_Exception` |
+| The network is on disk, but not in the format of the result: `aspects` for CX1, `aspects_cx2` for CX2 | `404` | Error object, with the error code `NDEx_Object_Not_Found_Exception` |
+| The query fails after streaming has started | `200` | A document that ends with a failed status, see [Failures while the query runs](#failures-while-the-query-runs) |
+
+The network is checked before the starting nodes are looked up. So when the
+request body was read as a query object, a missing network is a `404` whether
+the body has `nodeIds` or a `searchString`, and Solr is not asked. The check
+comes after the body is read: a body that is not valid JSON is a `400` and a
+missing body is a `500`, as in the rows above, also when the network is missing.
 
 ### Error object
 
@@ -282,9 +327,6 @@ They are documented here so the reference matches the service.
 - **Client errors are reported as `500`.** An invalid network id, a missing
   body and a wrong HTTP method all return `500`, and error bodies include a
   stack trace.
-- **Failures during streaming are not reported.** A missing network or an
-  exception in the middle of a query produces a `200` with an empty or
-  incomplete body.
 - **CX1 results can contain duplicate `querynode` attributes.** When the queried
   network already has `querynode` or `_querynode` node attributes, a node in a
   CX1 result can carry two `querynode` attributes (an old `false` and the new

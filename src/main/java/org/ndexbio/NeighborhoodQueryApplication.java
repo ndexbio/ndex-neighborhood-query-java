@@ -22,6 +22,7 @@ public class NeighborhoodQueryApplication extends Application {
 		 
 	        _providers.add(new DefaultExceptionMapper());
 	        _providers.add(new BadRequestExceptionMapper());
+	        _providers.add(new ObjectNotFoundExceptionMapper());
 
 	  }
 
