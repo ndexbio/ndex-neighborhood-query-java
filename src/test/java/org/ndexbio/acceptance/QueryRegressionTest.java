@@ -14,6 +14,7 @@ import static org.ndexbio.acceptance.SampleNetwork.NO_NODE_DECLARATIONS;
 import static org.ndexbio.acceptance.SampleNetwork.QUERYNODE_ATTRIBUTES;
 import static org.ndexbio.acceptance.SampleNetwork.QUERY_MODES;
 import static org.ndexbio.acceptance.SampleNetwork.TRAVERSAL;
+import static org.ndexbio.acceptance.SampleNetwork.UNKNOWN_NODE;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -90,6 +91,10 @@ public class QueryRegressionTest {
 		addCx2(cases, QUERY_MODES,
 				neighborhood(1, "B").keepingCoordinates(), direct("A", "B").keepingCoordinates(),
 				interconnect("A", "B").keepingCoordinates());
+		// A query node id that is not in the network, next to query nodes that are, and on its own.
+		add(cases, QUERY_MODES,
+				neighborhood(1, "B", UNKNOWN_NODE), direct("A", "B", UNKNOWN_NODE), interconnect("A", "B", UNKNOWN_NODE),
+				neighborhood(1, UNKNOWN_NODE), direct(UNKNOWN_NODE), interconnect(UNKNOWN_NODE));
 
 		// Self loops, parallel edges, an isolated node, two components, and nodes 2 and 3 steps away.
 		add(cases, TRAVERSAL,

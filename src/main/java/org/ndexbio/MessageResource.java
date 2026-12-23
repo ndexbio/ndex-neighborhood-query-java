@@ -44,6 +44,12 @@ public class MessageResource {
 	public static Logger logger = LoggerFactory.getLogger("MessageResource");
 
 	/**
+	 * The CX2 result of a query that has no starting nodes: a network without aspects. 
+	 * ndex-object-model has the CX1 one, {@link CxConstants#EMPTY_NETWORK}, and none for CX2.
+	 */
+	static final String EMPTY_CX2_NETWORK = "[{\"CXVersion\":\"2.0\",\"hasFragments\":false},{\"metaData\":[]},{\"status\":[{\"success\":true}]}]";
+
+	/**
 	 * Opens the Solr index of a network. This is how the resource gets to Solr, so that 
 	 * the queries which take a search string can be tested without a running Solr server.
 	 */
@@ -125,7 +131,7 @@ public class MessageResource {
 					new HashSet<>(queryParameters.getNodeIds());
 		
 		if ( nodeIds.isEmpty()) {
-			return Response.ok().type(MediaType.APPLICATION_JSON_TYPE).entity(CxConstants.EMPTY_NETWORK).build();
+			return emptyNetwork(outputCX2);
 		}
 		
 		PipedInputStream in = new PipedInputStream();
@@ -146,6 +152,15 @@ public class MessageResource {
 
 	}
 	
+	/**
+	 * The answer to a query that has no starting nodes: an empty network, in the format the 
+	 * caller asked for. A caller that reads CX2 can't read the CX1 one.
+	 */
+	private static Response emptyNetwork(boolean outputCX2) {
+		return Response.ok().type(MediaType.APPLICATION_JSON_TYPE)
+				.entity(outputCX2 ? EMPTY_CX2_NETWORK : CxConstants.EMPTY_NETWORK).build();
+	}
+
 	/**
 	 * A query is answered with 200 before it runs, so a network that can't be queried is 
 	 * turned down here, while the status can still say so.
@@ -246,7 +261,7 @@ public class MessageResource {
 						new HashSet<>(queryParameters.getNodeIds());
 			
 			if ( nodeIds.isEmpty()) {
-				return Response.ok().type(MediaType.APPLICATION_JSON_TYPE).entity(CxConstants.EMPTY_NETWORK).build();
+				return emptyNetwork(outputCX2);
 			}
 			
 			PipedInputStream in = new PipedInputStream();

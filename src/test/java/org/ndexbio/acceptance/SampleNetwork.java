@@ -36,6 +36,16 @@ enum SampleNetwork {
 	/** QUERY_MODES without any attribute: there is no attributeDeclarations aspect. */
 	NO_DECLARATIONS("no-declarations", "37ce09a2-5339-4aa8-9bb6-e6e762388b3c", false, QUERY_MODES.nodes);
 
+	/**
+	 * The name of a query node that no sample network has, for queries on a node id that is not in
+	 * the network. The service is given such an id when its caller holds ids of another network or
+	 * of an earlier version of this one. It stands for {@link #UNKNOWN_NODE_ID} in every network.
+	 */
+	static final String UNKNOWN_NODE = "unknown";
+
+	/** Higher than the id of every node and every edge of the sample networks. */
+	static final long UNKNOWN_NODE_ID = 999_999L;
+
 	private final String label;
 	private final String uuid;
 	private final boolean hasCx1;
@@ -76,7 +86,10 @@ enum SampleNetwork {
 		return hasCx1 ? List.of(Format.CX1, Format.CX2) : List.of(Format.CX2);
 	}
 
+	/** The id of a node of this network, or {@link #UNKNOWN_NODE_ID} for {@link #UNKNOWN_NODE}. */
 	long nodeId(String nodeName) {
+		if (nodeName.equals(UNKNOWN_NODE))
+			return UNKNOWN_NODE_ID;
 		Long id = nodes.get(nodeName);
 		if (id == null)
 			throw new NoSuchElementException("Network " + label + " has no node " + nodeName);

@@ -84,6 +84,20 @@ with the number verification (CX1) or the descriptor (CX2) followed by the
 metadata, it ends with a status, and in CX2 `attributeDeclarations` comes
 before `nodes`, `edges` and `networkAttributes`.
 
+A result that is a success also has to agree with itself, which is checked at
+the same place for every result that a test reads:
+
+- the source and target of an edge are nodes of the result;
+- an attribute, citation link, support link, function term or visual property
+  of a single node or edge belongs to a node or edge of the result, and a
+  linked citation or support is in the result, as is the citation of a support;
+- an element count in the metadata is the number of elements of that aspect,
+  and no element has an id above the id counter of its aspect.
+
+So a query that leaves something behind for a node it did not return, or
+counts one, fails every test that runs it, whatever else the test checks.
+`CxResultTest` has a document for each of these that has to be rejected.
+
 ### When a test fails
 
 The failure shows the stored result and the new one. If the change is not
@@ -102,7 +116,9 @@ change.
 ## Adding a query
 
 Add it to `QueryRegressionTest.cases()`, record the results as above, and check
-the new files before committing them. If the query shows a rule that no test in
+the new files before committing them. A query node is given by its name in the
+network. The name `unknown` (`SampleNetwork.UNKNOWN_NODE`) stands for a node id
+that no network has, for queries on ids that are not in the network. If the query shows a rule that no test in
 `QueryAcceptanceTest` covers, add a test there with the nodes and edges it
 should return.
 

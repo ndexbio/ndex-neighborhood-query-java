@@ -189,13 +189,17 @@ public class NetworkQueryManager {
 		}
 	}
 
-	private void neighbourhoodQuery(NdexCXNetworkWriter writer, Set<Long> nodeIds) throws IOException {
+	private void neighbourhoodQuery(NdexCXNetworkWriter writer, Set<Long> requestedNodeIds) throws IOException {
 		long t1 = Calendar.getInstance().getTimeInMillis();
 		Set<Long> edgeIds = new TreeSet<> ();
 		usingOldVisualPropertyAspect = false;
 		
 		boolean limitIsOver = false;
-		Set<Long> queryNodeIds = new HashSet<>(nodeIds);
+		// The nodes of the result. The query adds the nodes it reaches and takes out the ids that 
+		// are not nodes of the network, so this is a set of its own: the caller's set stays as it 
+		// is, and can be one that can't be changed.
+		Set<Long> nodeIds = new HashSet<>(requestedNodeIds);
+		Set<Long> queryNodeIds = new HashSet<>(requestedNodeIds);
 		
 		MetaDataCollection md = prepareMetadata() ;
 		writer.start();
@@ -257,6 +261,7 @@ public class NetworkQueryManager {
 		
 		accLogger.info ( "done writing out edges.");
 		//write nodes
+		Set<Long> missingNodeIds = new HashSet<>(queryNodeIds);
 		writer.startAspectFragment(NodesElement.ASPECT_NAME);
 		writer.openFragment();
 		try (AspectIterator<NodesElement> ei = new AspectIterator<>(netId, NodesElement.ASPECT_NAME, NodesElement.class, pathPrefix)) {
@@ -264,11 +269,19 @@ public class NetworkQueryManager {
 				NodesElement node = ei.next();
 				if (nodeIds.contains(Long.valueOf(node.getId()))) {
 						writer.writeElement(node);
+						missingNodeIds.remove(node.getId());
 				}
 			}
 		}
 		writer.closeFragment();
 		writer.endAspectFragment();
+		// A node id that the caller asked for doesn't have to be a node of the network. From here 
+		// on the result is about the nodes that were written, so such an id is neither counted 
+		// in the metadata nor flagged as a query node.
+		if ( !missingNodeIds.isEmpty()) {
+			nodeIds.removeAll(missingNodeIds);
+			queryNodeIds.removeAll(missingNodeIds);
+		}
 		if ( nodeIds.size()>0) {
 			MetaDataElement mde1 = new MetaDataElement(NodesElement.ASPECT_NAME,mdeVer);
 			mde1.setElementCount((long)nodeIds.size());
@@ -886,6 +899,7 @@ public class NetworkQueryManager {
 		finalNodes.addAll(nodeIds);
 		
 		//write nodes
+		Set<Long> missingNodeIds = new HashSet<>(queryNodeIds);
 		writer.startAspectFragment(NodesElement.ASPECT_NAME);
 		writer.openFragment();
 		try (AspectIterator<NodesElement> ei = new AspectIterator<>(netId,
@@ -894,15 +908,24 @@ public class NetworkQueryManager {
 				NodesElement node = ei.next();
 				if (finalNodes.contains(Long.valueOf(node.getId()))) {
 						writer.writeElement(node);
+						missingNodeIds.remove(node.getId());
 				}
 			}
 		}
 		writer.closeFragment();
 		writer.endAspectFragment();
-		if ( nodeIds.size()>0) {
+		// A node id that the caller asked for doesn't have to be a node of the network. From here 
+		// on the result is about the nodes that were written, so such an id is neither counted 
+		// in the metadata nor flagged as a query node.
+		if ( !missingNodeIds.isEmpty()) {
+			finalNodes.removeAll(missingNodeIds);
+			queryNodeIds.removeAll(missingNodeIds);
+		}
+		if ( finalNodes.size()>0) {
 			MetaDataElement mde1 = new MetaDataElement(NodesElement.ASPECT_NAME,mdeVer);
 			mde1.setElementCount(Long.valueOf(finalNodes.size()));
-			mde1.setIdCounter(nodeIds.isEmpty()? 0L: Collections.max(nodeIds));
+			// The highest id of all the nodes of the result. A node that connects two query nodes can have a higher id than they have.
+			mde1.setIdCounter(Collections.max(finalNodes));
 			postmd.add(mde1);
 		}
 		
@@ -928,7 +951,10 @@ public class NetworkQueryManager {
 		long t1 = Calendar.getInstance().getTimeInMillis();
 		
 		Set<Long> edgeIds = new TreeSet<> ();
-		Set<Long> queryNodeIds = new HashSet<>(nodeIds);
+		// The nodes of the result, which are the query nodes that are nodes of the network. A node 
+		// id that the caller asked for doesn't have to be one, and then it is neither counted in 
+		// the metadata nor flagged as a query node.
+		Set<Long> resultNodeIds = new HashSet<>();
 
 		
 		usingOldVisualPropertyAspect = false;
@@ -942,7 +968,6 @@ public class NetworkQueryManager {
 		writeContextAspect(writer, md, postmd);
 	
 		//write nodes
-		int cnt = 0; 
 		writer.startAspectFragment(NodesElement.ASPECT_NAME);
 		writer.openFragment();
 		try (AspectIterator<NodesElement> ei = new AspectIterator<>(netId,
@@ -951,22 +976,22 @@ public class NetworkQueryManager {
 				NodesElement node = ei.next();
 				if (nodeIds.contains(Long.valueOf(node.getId()))) {
 						writer.writeElement(node);
-						cnt++;
-						if (cnt == nodeIds.size())
+						resultNodeIds.add(node.getId());
+						if (resultNodeIds.size() == nodeIds.size())
 							break;
 				}
 			}
 		}
 		writer.closeFragment();
 		writer.endAspectFragment();
-		if ( nodeIds.size()>0) {
+		if ( resultNodeIds.size()>0) {
 			MetaDataElement mde1 = new MetaDataElement(NodesElement.ASPECT_NAME,mdeVer);
-			mde1.setElementCount(Long.valueOf(nodeIds.size()));
-			mde1.setIdCounter(nodeIds.isEmpty()? 0L:Collections.max(nodeIds));
+			mde1.setElementCount(Long.valueOf(resultNodeIds.size()));
+			mde1.setIdCounter(Collections.max(resultNodeIds));
 			postmd.add(mde1);
 		}
 		
-		cnt = 0;
+		int cnt = 0;
 		boolean limitIsOver = false;
 		writer.startAspectFragment(EdgesElement.ASPECT_NAME);
 		writer.openFragment();
@@ -976,7 +1001,7 @@ public class NetworkQueryManager {
 					EdgesElement.ASPECT_NAME, EdgesElement.class, pathPrefix )) {
 				while (ei.hasNext()) {
 					EdgesElement edge = ei.next();					
-					if (nodeIds.contains(edge.getSource()) && nodeIds.contains(edge.getTarget())) {
+					if (resultNodeIds.contains(edge.getSource()) && resultNodeIds.contains(edge.getTarget())) {
 						cnt ++;
 						if ( edgeLimit > 0 && cnt > edgeLimit) {
 							if ( this.errorOverLimit) {
@@ -1011,15 +1036,15 @@ public class NetworkQueryManager {
 				"NDEx Direct Query/v1.1 (Query terms=\""+ this.searchTerms + "\")"));
 
 		
-		writeOtherAspectsForSubnetwork(nodeIds, edgeIds, writer, md, postmd, limitIsOver,
-				"Direct query result on network", provenanceRecords, queryNodeIds);
+		writeOtherAspectsForSubnetwork(resultNodeIds, edgeIds, writer, md, postmd, limitIsOver,
+				"Direct query result on network", provenanceRecords, resultNodeIds);
 		
 		writer.writeMetadata(postmd);
 		writer.end();
 		long t2 = Calendar.getInstance().getTimeInMillis();
 
 		accLogger.info("Total " + (t2-t1)/1000f + " seconds. Returned " + edgeIds.size() + " edges and " +
-		    nodeIds.size() + " nodes.",
+		    resultNodeIds.size() + " nodes.",
 				new Object[]{});
 	}
 	
@@ -1084,14 +1109,17 @@ public class NetworkQueryManager {
 		}
 	}
 
-	private void neighbourhoodQueryCX2(CXWriter writer, Set<Long> nodeIds, 
+	private void neighbourhoodQueryCX2(CXWriter writer, Set<Long> requestedNodeIds, 
 			boolean preserveNodeCoordinates) throws IOException, NdexException {
 		long t1 = Calendar.getInstance().getTimeInMillis();
 		Set<Long> edgeIds = new TreeSet<> ();
 		usingOldVisualPropertyAspect = false;
 		
 		boolean limitIsOver = false;
-		Set<Long> queryNodeIds = new HashSet<>(nodeIds);
+		// The nodes of the result. The query adds the nodes it reaches, so this is a set of its 
+		// own: the caller's set stays as it is, and can be one that can't be changed.
+		Set<Long> nodeIds = new HashSet<>(requestedNodeIds);
+		Set<Long> queryNodeIds = new HashSet<>(requestedNodeIds);
 		String queryName = directOnly ? "Adjacent" : "Neighborhood" ;
 
 		

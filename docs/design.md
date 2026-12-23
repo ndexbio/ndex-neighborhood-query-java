@@ -119,7 +119,8 @@ sequenceDiagram
    directory for the format of the result, it returns `404`. Otherwise it works
    out the starting node ids: the `nodeIds` from the body if present, otherwise
    a Solr search with `searchString`.
-2. If there are no starting nodes, it returns an empty network at once.
+2. If there are no starting nodes, it returns an empty network at once, in
+   the format of the result.
 3. Otherwise it creates a pipe, starts a new thread that will write the result
    into the pipe, and returns the read end of the pipe as the response body.
 4. The writer thread creates a `NetworkQueryManager` and runs the query. The

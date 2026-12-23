@@ -265,7 +265,8 @@ because the caller closed the connection. Then the document just stops.
 | Request body is missing | `500` | Error object |
 | `searchString` is used and Solr cannot be reached | `500` | Error object |
 | Wrong HTTP method, for example `GET` on a query endpoint | `500` | Error object |
-| `nodeIds` is empty, or the search matches no nodes | `200` | An empty CX1 network, even when `outputCX2=true` |
+| `nodeIds` is empty, or the search matches no nodes | `200` | An [empty network](#empty-network), in the format of the result |
+| Some of the `nodeIds` do not exist in the network | `200` | The result of the query on the other `nodeIds`. Nothing in it stands for the ids that do not exist |
 | None of the `nodeIds` exist in the network | `200` | A valid result with no nodes and no edges |
 | `networkId` is a valid UUID but the network is not on disk | `404` | Error object, with the error code `NDEx_Object_Not_Found_Exception` |
 | The network is on disk, but not in the format of the result: `aspects` for CX1, `aspects_cx2` for CX2 | `404` | Error object, with the error code `NDEx_Object_Not_Found_Exception` |
@@ -276,6 +277,22 @@ request body was read as a query object, a missing network is a `404` whether
 the body has `nodeIds` or a `searchString`, and Solr is not asked. The check
 comes after the body is read: a body that is not valid JSON is a `400` and a
 missing body is a `500`, as in the rows above, also when the network is missing.
+
+### Empty network
+
+A query that has no starting nodes is answered at once, without reading the
+network, with a network that has no aspects. It is a document of the format of
+the result:
+
+| Format | Body |
+|---|---|
+| CX1 | `[ { "numberVerification" : [ { "longNumber" : 281474976710655 } ] }, { "metaData" : [ { "consistencyGroup" : 1, "elementCount" : 0, "idCounter" : 0, "name" : "nodes", "version" : "1.0" }]},{ "status": [{ "error": "","success": true} ]}]` |
+| CX2 | `[{"CXVersion":"2.0","hasFragments":false},{"metaData":[]},{"status":[{"success":true}]}]` |
+
+It has none of [what the service adds to a result](#what-the-service-adds-to-the-result).
+A query on `nodeIds` that do not exist in the network is not answered this way:
+it runs, and its result has the name, the provenance and the visual properties
+of a result, with no nodes and no edges.
 
 ### Error object
 
@@ -322,8 +339,6 @@ only to B, so it is left out.
 These are behaviours of the current version that a client has to work around.
 They are documented here so the reference matches the service.
 
-- **Empty results are always CX1.** A query that matches no starting nodes
-  returns an empty CX1 network even when `outputCX2=true`.
 - **Client errors are reported as `500`.** An invalid network id, a missing
   body and a wrong HTTP method all return `500`, and error bodies include a
   stack trace.
