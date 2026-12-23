@@ -118,6 +118,8 @@ final class CxResult {
 			assertRefersTo(longs("citations", "@id"), "citations", links, "citations");
 		for (String links : List.of("nodeSupports", "edgeSupports"))
 			assertRefersTo(longs("supports", "@id"), "supports", links, "supports");
+		// A support can do without a citation. Then the field is null, which is not a reference.
+		assertRefersTo(longs("citations", "@id"), "citations", "supports", "citation");
 
 		// The visual properties of single nodes and edges in CX1. In CX2 they are the bypasses above.
 		for (JsonNode properties : elements("cyVisualProperties")) {

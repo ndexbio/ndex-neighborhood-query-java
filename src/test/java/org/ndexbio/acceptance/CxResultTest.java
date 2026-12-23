@@ -56,6 +56,8 @@ public class CxResultTest {
 				"{\"nodeAttributes\":[{\"po\":7,\"n\":\"querynode\",\"v\":\"true\",\"d\":\"boolean\"}]}",
 				"{\"edgeAttributes\":[{\"po\":3,\"n\":\"weight\",\"v\":\"1\"}]}",
 				"{\"nodeCitations\":[{\"po\":[7,9],\"citations\":[1]}]}", "{\"citations\":[{\"@id\":1}]}",
+				"{\"nodeSupports\":[{\"po\":[7],\"supports\":[1,2]}]}",
+				"{\"supports\":[{\"@id\":1,\"text\":\"with a citation\",\"citation\":1},{\"@id\":2,\"text\":\"without\",\"citation\":null}]}",
 				"{\"cyVisualProperties\":[{\"properties_of\":\"nodes:default\"},{\"properties_of\":\"nodes\",\"applies_to\":9}]}",
 				"{\"metaData\":[{\"name\":\"nodes\",\"elementCount\":2,\"idCounter\":9},{\"name\":\"edges\",\"elementCount\":1,\"idCounter\":3}]}",
 				SUCCESS));
@@ -86,6 +88,12 @@ public class CxResultTest {
 				"The field po of nodeCitations refers to nodes that are not in the result");
 		assertRejected(Format.CX1, cx1(metaData, NODES_7_AND_9, "{\"nodeCitations\":[{\"po\":[7],\"citations\":[1]}]}", SUCCESS),
 				"The field citations of nodeCitations refers to citations that are not in the result");
+		// What a query returns for a node with a support, when nothing in the result is linked to the citation of that support.
+		assertRejected(Format.CX1, cx1(metaData, NODES_7_AND_9, "{\"nodeSupports\":[{\"po\":[7],\"supports\":[1]}]}",
+				"{\"supports\":[{\"@id\":1,\"text\":\"with a citation\",\"citation\":1}]}", SUCCESS),
+				"The field citation of supports refers to citations that are not in the result");
+		assertRejected(Format.CX1, cx1(metaData, NODES_7_AND_9, "{\"nodeSupports\":[{\"po\":[7],\"supports\":[1]}]}", SUCCESS),
+				"The field supports of nodeSupports refers to supports that are not in the result");
 		assertRejected(Format.CX1, cx1(metaData, NODES_7_AND_9, "{\"cyVisualProperties\":[{\"properties_of\":\"nodes\",\"applies_to\":8}]}", SUCCESS),
 				"cyVisualProperties has properties of one of the nodes that is not in the result");
 		assertRejected(Format.CX2, "[{\"CXVersion\":\"2.0\",\"hasFragments\":true},{\"metaData\":[{\"name\":\"nodes\"}]},"

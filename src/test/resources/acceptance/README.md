@@ -90,7 +90,7 @@ the same place for every result that a test reads:
 - the source and target of an edge are nodes of the result;
 - an attribute, citation link, support link, function term or visual property
   of a single node or edge belongs to a node or edge of the result, and a
-  linked citation or support is in the result;
+  linked citation or support is in the result, as is the citation of a support;
 - an element count in the metadata is the number of elements of that aspect,
   and no element has an id above the id counter of its aspect.
 

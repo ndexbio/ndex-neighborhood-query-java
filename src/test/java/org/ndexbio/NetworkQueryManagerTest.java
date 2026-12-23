@@ -655,6 +655,47 @@ public class NetworkQueryManagerTest {
 		return pathQuery;
 	}
 
+	/**
+	 * The four methods that run a query, each at the depths 0, 1 and 2, on node ids in a set that
+	 * can't be changed. A neighborhood query follows no edge at depth 0. The other two methods run
+	 * the direct query below depth 2 and the interconnect query from there. 999999 is not a node
+	 * of the network.
+	 */
+	static Stream<Arguments> queriesOnNodeIdsThatCannotBeChanged() {
+		Set<Long> nodeIds = Set.of(157L, 165L, 999999L);
+		return Stream.of(0, 1, 2).flatMap(depth -> Stream.of(
+				Arguments.of("neighbourhoodQuery", false, depth, (QueryRun) (query, out) -> query.neighbourhoodQuery(out, nodeIds)),
+				Arguments.of("interConnectQuery", false, depth, (QueryRun) (query, out) -> query.interConnectQuery(out, nodeIds)),
+				Arguments.of("neighbourhoodQueryCX2", true, depth, (QueryRun) (query, out) -> query.neighbourhoodQueryCX2(out, nodeIds, false)),
+				Arguments.of("interConnectQueryCX2", true, depth, (QueryRun) (query, out) -> query.interConnectQueryCX2(out, nodeIds, false))));
+	}
+
+	/**
+	 * A query leaves the node ids of the caller as they are, so the caller can pass a set that
+	 * can't be changed, which throws when a query tries. The neighborhood queries add the nodes
+	 * they reach to the nodes of the result, and the CX1 queries take out an id that is not a node
+	 * of the network. Both have to be done in a set of the query's own.
+	 */
+	@ParameterizedTest(name = "{0} at depth {2}")
+	@MethodSource("queriesOnNodeIdsThatCannotBeChanged")
+	public void testQueryLeavesTheNodeIdsOfTheCallerAsTheyAre(String name, boolean cx2, int depth, QueryRun queryRun)
+			throws IOException, NdexException {
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+		queryRun.run(new NetworkQueryManager(NETWORK_ID, pathQuery(depth)), out);
+
+		JsonNode cx = new ObjectMapper().reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(out.toByteArray());
+		JsonNode last = cx.get(cx.size() - 1);
+		assertTrue("The result ends with " + last, last.path("status").path(0).path("success").asBoolean());
+		Set<Long> nodes = new HashSet<>();
+		for (JsonNode fragment : cx) {
+			for (JsonNode node : fragment.path("nodes"))
+				nodes.add(node.get(cx2 ? "id" : "@id").asLong());
+		}
+		assertTrue("The query nodes are in the result: " + nodes, nodes.containsAll(Set.of(157L, 165L)));
+		assertFalse("An id that is not a node of the network is in the result: " + nodes, nodes.contains(999999L));
+	}
+
 	/** The output is gone, for example because the caller closed the connection. The failure of the query is what is thrown. */
 	@ParameterizedTest
 	@MethodSource("queries")

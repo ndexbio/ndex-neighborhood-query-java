@@ -189,13 +189,17 @@ public class NetworkQueryManager {
 		}
 	}
 
-	private void neighbourhoodQuery(NdexCXNetworkWriter writer, Set<Long> nodeIds) throws IOException {
+	private void neighbourhoodQuery(NdexCXNetworkWriter writer, Set<Long> requestedNodeIds) throws IOException {
 		long t1 = Calendar.getInstance().getTimeInMillis();
 		Set<Long> edgeIds = new TreeSet<> ();
 		usingOldVisualPropertyAspect = false;
 		
 		boolean limitIsOver = false;
-		Set<Long> queryNodeIds = new HashSet<>(nodeIds);
+		// The nodes of the result. The query adds the nodes it reaches and takes out the ids that 
+		// are not nodes of the network, so this is a set of its own: the caller's set stays as it 
+		// is, and can be one that can't be changed.
+		Set<Long> nodeIds = new HashSet<>(requestedNodeIds);
+		Set<Long> queryNodeIds = new HashSet<>(requestedNodeIds);
 		
 		MetaDataCollection md = prepareMetadata() ;
 		writer.start();
@@ -1105,14 +1109,17 @@ public class NetworkQueryManager {
 		}
 	}
 
-	private void neighbourhoodQueryCX2(CXWriter writer, Set<Long> nodeIds, 
+	private void neighbourhoodQueryCX2(CXWriter writer, Set<Long> requestedNodeIds, 
 			boolean preserveNodeCoordinates) throws IOException, NdexException {
 		long t1 = Calendar.getInstance().getTimeInMillis();
 		Set<Long> edgeIds = new TreeSet<> ();
 		usingOldVisualPropertyAspect = false;
 		
 		boolean limitIsOver = false;
-		Set<Long> queryNodeIds = new HashSet<>(nodeIds);
+		// The nodes of the result. The query adds the nodes it reaches, so this is a set of its 
+		// own: the caller's set stays as it is, and can be one that can't be changed.
+		Set<Long> nodeIds = new HashSet<>(requestedNodeIds);
+		Set<Long> queryNodeIds = new HashSet<>(requestedNodeIds);
 		String queryName = directOnly ? "Adjacent" : "Neighborhood" ;
 
 		
