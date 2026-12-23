@@ -158,10 +158,11 @@ public class MessageResource {
 
 	/**
 	 * Called by the threads that write a result, when the query failed. The query has ended 
-	 * the result with a failed status if that was still possible, see {@link NetworkQueryManager}.
+	 * the result with a failed status if that was still possible, see {@link NetworkQueryManager}. 
+	 * The status has the reference that is logged here and nothing of the exception.
 	 */
-	private static void logQueryFailure(String queryName, UUID networkId, Exception e) {
-		logger.error(queryName + " query on network " + networkId + " failed.", e);
+	private static void logQueryFailure(String queryName, UUID networkId, NetworkQueryManager query, Exception e) {
+		logger.error(queryName + " query on network " + networkId + " failed. Reference: " + query.getFailureReference(), e);
 	}
 
 	private static void close(OutputStream out, UUID networkId) {
@@ -216,7 +217,7 @@ public class MessageResource {
 				else 
 				    b.interConnectQuery(o, startingNodeIds);
 			} catch (IOException | NdexException | RuntimeException e) {
-				logQueryFailure("Interconnect", networkId, e);
+				logQueryFailure("Interconnect", networkId, b, e);
 			} finally {
 				close(o, networkId);
 			}
@@ -293,7 +294,7 @@ public class MessageResource {
 					else
 						b.neighbourhoodQuery(o, startingNodeIds);
 				} catch (IOException | NdexException | RuntimeException e) {
-					logQueryFailure("Neighborhood", networkId, e);
+					logQueryFailure("Neighborhood", networkId, b, e);
 				} finally {
 					close(o, networkId);
 				}

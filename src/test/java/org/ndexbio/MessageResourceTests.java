@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -33,6 +34,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import org.apache.solr.client.solrj.SolrRequest;
@@ -54,6 +56,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.ndexbio.cx2.aspect.element.core.Cx2Network;
@@ -70,6 +73,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
 
 import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 /**
  * Calls the REST endpoints over HTTP on the embedded Jetty server, so that the path from
@@ -97,6 +102,25 @@ public class MessageResourceTests {
 
 	/** A well formed id that no network has. */
 	private static final String UNKNOWN_NETWORK_ID = "0b0b0b0b-0000-4000-8000-000000000003";
+
+	/**
+	 * Copies of {@link #NETWORK_ID} in which the CX2 file of an aspect that a result takes over as it is stored
+	 * is damaged. The name tells which aspect, and what is wrong with its file.
+	 */
+	private static final String TRUNCATED_VISUAL_EDITOR_PROPERTIES_NETWORK_ID = "0b0b0b0b-0000-4000-8000-000000000004";
+	private static final String TRUNCATED_FILTER_WIDGETS_NETWORK_ID = "0b0b0b0b-0000-4000-8000-000000000005";
+	private static final String FILTER_WIDGETS_NOT_A_LIST_NETWORK_ID = "0b0b0b0b-0000-4000-8000-000000000006";
+	private static final String UNREADABLE_FILTER_WIDGETS_NETWORK_ID = "0b0b0b0b-0000-4000-8000-000000000007";
+	private static final String FILTER_WIDGETS_LINK_TO_NOTHING_NETWORK_ID = "0b0b0b0b-0000-4000-8000-000000000008";
+
+	/** A copy of {@link #NETWORK_ID} with a filterWidgets aspect, which no network in the test resources has. */
+	private static final String FILTER_WIDGETS_NETWORK_ID = "0b0b0b0b-0000-4000-8000-000000000009";
+	/** The spaces and the line break are there to show that the file is not written again, but copied. */
+	private static final String FILTER_WIDGETS = "[ {\"widget\": \"degree\",\n   \"limit\": 1.50} ]";
+
+	// What the failed status of a result says about the failure. It is followed by a reference.
+	private static final String PARSE_FAILURE = "The query failed because an aspect file of the network could not be parsed.";
+	private static final String READ_FAILURE = "The query failed because the aspect files of the network could not be read.";
 
 	// Node ids of the network. D (161) is the only node that is not a neighbor of B.
 	private static final long A = 165, B = 157, C = 163, E = 155, F = 159;
@@ -169,6 +193,20 @@ public class MessageResourceTests {
 			Files.writeString(nodes, content.substring(0, content.length() / 2));
 			Files.writeString(dataDir.resolve(UNPARSABLE_NODES_NETWORK_ID).resolve(aspectDir).resolve("nodes"), "not JSON");
 		}
+		for (String networkId : List.of(TRUNCATED_VISUAL_EDITOR_PROPERTIES_NETWORK_ID, TRUNCATED_FILTER_WIDGETS_NETWORK_ID,
+				FILTER_WIDGETS_NOT_A_LIST_NETWORK_ID, UNREADABLE_FILTER_WIDGETS_NETWORK_ID,
+				FILTER_WIDGETS_LINK_TO_NOTHING_NETWORK_ID, FILTER_WIDGETS_NETWORK_ID)) {
+			copyAspects(NETWORK_ID, networkId);
+		}
+		Path visualEditorProperties = cx2Aspect(TRUNCATED_VISUAL_EDITOR_PROPERTIES_NETWORK_ID, "visualEditorProperties");
+		String stored = Files.readString(visualEditorProperties);
+		Files.writeString(visualEditorProperties, stored.substring(0, stored.length() / 2));
+		Files.writeString(cx2Aspect(TRUNCATED_FILTER_WIDGETS_NETWORK_ID, "filterWidgets"), FILTER_WIDGETS.substring(0, FILTER_WIDGETS.length() / 2));
+		Files.writeString(cx2Aspect(FILTER_WIDGETS_NOT_A_LIST_NETWORK_ID, "filterWidgets"), "{\"widget\": \"degree\"}");
+		Files.writeString(cx2Aspect(UNREADABLE_FILTER_WIDGETS_NETWORK_ID, "filterWidgets"), FILTER_WIDGETS);
+		cx2Aspect(UNREADABLE_FILTER_WIDGETS_NETWORK_ID, "filterWidgets").toFile().setReadable(false);
+		Files.createSymbolicLink(cx2Aspect(FILTER_WIDGETS_LINK_TO_NOTHING_NETWORK_ID, "filterWidgets"), Paths.get("not-there"));
+		Files.writeString(cx2Aspect(FILTER_WIDGETS_NETWORK_ID, "filterWidgets"), FILTER_WIDGETS);
 		NetworkQueryManager.setDataFilePathPrefix(dataDir.toString() + File.separator);
 
 		server = App.createServer(0, TestApplication.class);
@@ -622,7 +660,7 @@ public class MessageResourceTests {
 	@Test
 	public void testFailureWhileWritingEndsWithFailedStatus() throws Exception {
 		for (HttpResponse<String> response : queryAllEndpoints(TRUNCATED_NODES_NETWORK_ID)) {
-			JsonNode cx = assertQueryFailed(response, "Unexpected end-of-input");
+			JsonNode cx = assertQueryFailed(response, PARSE_FAILURE);
 			assertTrue(hasAspect(cx, "nodes"), () -> "Expected the failure to be in the nodes: " + response.body());
 		}
 	}
@@ -631,7 +669,91 @@ public class MessageResourceTests {
 	@Test
 	public void testFailureOnUnparsableAspectFileEndsWithFailedStatus() throws Exception {
 		for (HttpResponse<String> response : queryAllEndpoints(UNPARSABLE_NODES_NETWORK_ID)) {
-			assertQueryFailed(response, "Unrecognized token 'not'");
+			assertQueryFailed(response, PARSE_FAILURE);
+		}
+	}
+
+	/**
+	 * The failed status has a reference and nothing of the exception. The exception is in the log, 
+	 * with the same reference, so that a failure a client reports can be found there.
+	 */
+	@Test
+	public void testFailureIsLoggedWithTheReferenceOfTheFailedStatus() throws Exception {
+		ch.qos.logback.classic.Logger log = (ch.qos.logback.classic.Logger) MessageResource.logger;
+		ListAppender<ILoggingEvent> appender = new ListAppender<>();
+		appender.start();
+		log.addAppender(appender);
+		try {
+			HttpResponse<String> response = post("/network/" + UNPARSABLE_NODES_NETWORK_ID + "/query", query("B", 1, List.of(B)));
+
+			String error = status(assertQueryFailed(response, PARSE_FAILURE)).path("error").asText();
+			String reference = error.substring(error.length() - 8);
+			List<ILoggingEvent> errors = new ArrayList<>();
+			synchronized (appender) {
+				for (ILoggingEvent event : appender.list) {
+					if (event.getLevel() == Level.ERROR)
+						errors.add(event);
+				}
+			}
+			assertEquals(1, errors.size(), () -> "Logged errors: " + errors);
+			assertEquals("Neighborhood query on network " + UNPARSABLE_NODES_NETWORK_ID + " failed. Reference: " + reference,
+					errors.get(0).getFormattedMessage());
+			assertNotNull(errors.get(0).getThrowableProxy(), "The exception is logged");
+			assertTrue(errors.get(0).getThrowableProxy().getMessage().startsWith("Unrecognized token 'not'"),
+					() -> errors.get(0).getThrowableProxy().getMessage());
+		} finally {
+			log.detachAppender(appender);
+		}
+	}
+
+	// ---------------------------------------------------------------- aspects that are copied as they are stored
+
+	/**
+	 * A CX2 result takes over the visualEditorProperties and the filterWidgets of the network as they are stored:
+	 * the file goes into the result without being written again.
+	 */
+	@Test
+	public void testAspectIsCopiedAsItIsStored() throws Exception {
+		List<HttpResponse<String>> responses = queryAllEndpoints(FILTER_WIDGETS_NETWORK_ID);
+
+		for (HttpResponse<String> response : List.of(responses.get(1), responses.get(3))) {
+			JsonNode cx = completeResult(response);
+			assertTrue(response.body().contains("{\"filterWidgets\":" + FILTER_WIDGETS + "}"), response::body);
+			assertEquals(MAPPER.readTree(FILTER_WIDGETS).get(0), aspect(cx, "filterWidgets").get(0));
+			assertEquals(1, aspect(cx, "visualEditorProperties").size());
+		}
+	}
+
+	static Stream<Arguments> networksWithDamagedCopiedAspect() {
+		return Stream.of(
+				Arguments.of(TRUNCATED_VISUAL_EDITOR_PROPERTIES_NETWORK_ID, "visualEditorProperties", PARSE_FAILURE),
+				Arguments.of(TRUNCATED_FILTER_WIDGETS_NETWORK_ID, "filterWidgets", PARSE_FAILURE),
+				Arguments.of(FILTER_WIDGETS_NOT_A_LIST_NETWORK_ID, "filterWidgets", PARSE_FAILURE),
+				Arguments.of(UNREADABLE_FILTER_WIDGETS_NETWORK_ID, "filterWidgets", READ_FAILURE),
+				Arguments.of(FILTER_WIDGETS_LINK_TO_NOTHING_NETWORK_ID, "filterWidgets", READ_FAILURE));
+	}
+
+	/**
+	 * Because such a file is not parsed on its way into the result, a damaged one used to make the whole result
+	 * invalid JSON: with a successful status when the file was cut short, and with a failed status in the middle of
+	 * the aspect when the file could not be read. Now the file is checked before anything of the aspect is written,
+	 * and a damaged one fails the query like any other aspect file does.
+	 */
+	@ParameterizedTest
+	@MethodSource("networksWithDamagedCopiedAspect")
+	public void testDamagedCopiedAspectEndsWithFailedStatus(String networkId, String aspectName, String failure) throws Exception {
+		if (networkId.equals(UNREADABLE_FILTER_WIDGETS_NETWORK_ID))
+			assumeFalse(Files.isReadable(cx2Aspect(networkId, aspectName)), "This user can read a file without the permission, as root can.");
+
+		List<HttpResponse<String>> responses = queryAllEndpoints(networkId);
+
+		// A CX1 result is made from the CX1 files, which are fine.
+		completeResult(responses.get(0));
+		completeResult(responses.get(2));
+		for (HttpResponse<String> response : List.of(responses.get(1), responses.get(3))) {
+			JsonNode cx = assertQueryFailed(response, failure);
+			assertFalse(hasAspect(cx, aspectName), () -> "Nothing of the damaged aspect should be in the result: " + response.body());
+			assertFalse(aspect(cx, "nodes").isEmpty(), () -> "Expected the nodes to have been written before the failure: " + response.body());
 		}
 	}
 
@@ -873,12 +995,12 @@ public class MessageResourceTests {
 
 	/**
 	 * Checks the result of a query that failed after the edges were written: it is one JSON document,
-	 * it has the edges, and its last element is a failed status that says it was an internal error and gives the 
-	 * message of the exception.
-	 * @param cause how the message of the exception starts.
+	 * it has the edges, and its last element is a failed status. The error of the status is a fixed sentence
+	 * and a reference. Nothing else is in it, so nothing of the exception is.
+	 * @param failure the sentence that says what failed.
 	 * @return the result.
 	 */
-	private static JsonNode assertQueryFailed(HttpResponse<String> response, String cause) throws JsonProcessingException {
+	private static JsonNode assertQueryFailed(HttpResponse<String> response, String failure) throws JsonProcessingException {
 		assertEquals(200, response.statusCode());
 		assertJsonContentType(response);
 		String body = response.body();
@@ -888,10 +1010,14 @@ public class MessageResourceTests {
 		assertTrue(status.has("success"), () -> "Expected a status but the result ends with " + status);
 		assertFalse(status.path("success").asBoolean(), () -> "Expected a failed status but the result ends with " + status);
 		String error = status.path("error").asText();
-		assertTrue(error.matches("(?s)The query failed on the server with an internal error \\(\\w+\\)\\. The result is incomplete\\. Cause: "
-				+ java.util.regex.Pattern.quote(cause) + ".*"), error);
+		assertTrue(error.matches(Pattern.quote(failure + " The result is incomplete. Reference: ") + "[0-9a-f]{8}"), error);
 		assertEquals(1, body.split("\"success\"", -1).length - 1, () -> "Expected one status: " + body);
 		return cx;
+	}
+
+	/** The file of an aspect of a network in the data directory of the test, in CX2. */
+	private static Path cx2Aspect(String networkId, String aspectName) {
+		return dataDir.resolve(networkId).resolve("aspects_cx2").resolve(aspectName);
 	}
 
 	private static boolean hasAspect(JsonNode cx, String aspectName) {

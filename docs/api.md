@@ -232,12 +232,23 @@ ends with a failed status:
 | CX1 | `{"status":[{"error":"<message>","success":false}]}` |
 | CX2 | `{"success":false,"error":"<message>"}` |
 
-The message is
-`The query failed on the server with an internal error (<exception class>). The result is incomplete. Cause: <message of the exception>`
-The `Cause:` part is the message of the exception, or of its nearest cause that
-has a message, and is left out when there is none. It is the text of a Java
-exception, so it can be technical and can contain a file path of the server.
-The stack trace is written to the log of the service, not to the result.
+The message is one of three sentences, followed by
+`The result is incomplete. Reference: <8 hexadecimal digits>`:
+
+| Failure | Message starts with |
+|---|---|
+| An aspect file is not valid JSON, or does not hold the elements of its aspect | `The query failed because an aspect file of the network could not be parsed.` |
+| The aspect directory is gone, or an aspect file can't be read | `The query failed because the aspect files of the network could not be read.` |
+| Anything else | `The query failed on the server with an internal error.` |
+
+Nothing of the exception is in the message: no file path, no class name and no
+value of the network. The exception and its stack trace are written to the log
+of the service, in an `ERROR` line that has the same reference. To find out why
+a query failed, search the log for the reference.
+
+In a CX2 result, `visualEditorProperties` and `filterWidgets` are copied from
+their files without being read as elements. Their files are checked before they
+are copied, so a damaged one fails the query in the same way.
 
 The exception is when the result itself can no longer be written, for example
 because the caller closed the connection. Then the document just stops.
@@ -258,8 +269,11 @@ because the caller closed the connection. Then the document just stops.
 | The network is on disk, but not in the format of the result: `aspects` for CX1, `aspects_cx2` for CX2 | `404` | Error object, with the error code `NDEx_Object_Not_Found_Exception` |
 | The query fails after streaming has started | `200` | A document that ends with a failed status, see [Failures while the query runs](#failures-while-the-query-runs) |
 
-The network is checked before the starting nodes are looked up, so a `404` is
-returned for a missing network whatever the request body is.
+The network is checked before the starting nodes are looked up. So when the
+request body was read as a query object, a missing network is a `404` whether
+the body has `nodeIds` or a `searchString`, and Solr is not asked. The check
+comes after the body is read: a body that is not valid JSON is a `400` and a
+missing body is a `500`, as in the rows above, also when the network is missing.
 
 ### Error object
 

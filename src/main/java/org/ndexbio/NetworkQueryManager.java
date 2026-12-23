@@ -4,6 +4,7 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.file.FileSystemException;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collection;
@@ -57,7 +58,10 @@ import org.ndexbio.model.tools.EdgeFilter;
 import org.ndexbio.model.tools.NodeDegreeHelper;
 
 
+import com.fasterxml.jackson.core.JsonParseException;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.RuntimeJsonMappingException;
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -83,6 +87,7 @@ public class NetworkQueryManager {
 	private boolean errorOverLimit;
 	private boolean directOnly;
 	private String searchTerms;
+	private final String failureReference = UUID.randomUUID().toString().substring(0, 8);
 	
 	public NetworkQueryManager (UUID networkId, SimplePathQuery query) {
 	
@@ -110,38 +115,57 @@ public class NetworkQueryManager {
 	}
 
 	/**
-	 * The error that ends the result of a failed query. The message of an NdexException is written 
-	 * for the caller, so it is the whole error. Any other exception is reported as an internal error, 
-	 * followed by its message, or when it has none by the message of the nearest cause that has one.
+	 * The reference that is written into the result when this query fails. Whoever logs the 
+	 * failure logs the reference with it, so that a failure a client reports can be found in the log.
+	 * @return 8 hexadecimal digits.
 	 */
-	static String errorMessageFor(Exception failure) {
-		if (failure instanceof NdexException)
-			return failure.getMessage();
-		String error = "The query failed on the server with an internal error (" + failure.getClass().getSimpleName()
-				+ "). The result is incomplete.";
+	public String getFailureReference() {
+		return failureReference;
+	}
+
+	/**
+	 * The error that ends the result of a failed query. The result is passed on to the clients of 
+	 * NDEx, and the text of an exception can hold file paths of the server, class names and values 
+	 * of the network. So nothing of the exception is in the error: it is one of three fixed 
+	 * sentences, chosen by the kind of exception, and the reference that the failure is logged with.
+	 */
+	static String errorMessageFor(Exception failure, String reference) {
+		String reason;
+		if (isCausedBy(failure, JsonParseException.class) || isCausedBy(failure, MismatchedInputException.class)
+				|| isCausedBy(failure, RuntimeJsonMappingException.class))
+			// These are only thrown when JSON is read. An element that can't be written is an internal error.
+			reason = "The query failed because an aspect file of the network could not be parsed.";
+		else if (isCausedBy(failure, FileNotFoundException.class) || isCausedBy(failure, FileSystemException.class))
+			reason = "The query failed because the aspect files of the network could not be read.";
+		else
+			reason = "The query failed on the server with an internal error.";
+		return reason + " The result is incomplete. Reference: " + reference;
+	}
+
+	private static boolean isCausedBy(Throwable failure, Class<? extends Throwable> type) {
 		for (Throwable t = failure; t != null; t = t.getCause()) {
-			if (t.getMessage() != null && !t.getMessage().isBlank())
-				return error + " Cause: " + t.getMessage();
+			if (type.isInstance(t))
+				return true;
 		}
-		return error;
+		return false;
 	}
 
 	/**
 	 * Ends the result of a failed query with a failed status, so that the caller, which already 
 	 * has the HTTP status 200, can tell that the result is incomplete. 
 	 */
-	private static void endWithError(Cx1ResultWriter writer, Exception failure) {
+	private void endWithError(Cx1ResultWriter writer, Exception failure) {
 		try {
-			writer.endWithError(errorMessageFor(failure));
+			writer.endWithError(errorMessageFor(failure, failureReference));
 		} catch (IOException | RuntimeException e) {
 			// The output can no longer be written to. The caller reports the original failure.
 			failure.addSuppressed(e);
 		}
 	}
 
-	private static void endWithError(Cx2ResultWriter writer, Exception failure) {
+	private void endWithError(Cx2ResultWriter writer, Exception failure) {
 		try {
-			writer.endWithError(errorMessageFor(failure));
+			writer.endWithError(errorMessageFor(failure, failureReference));
 		} catch (IOException | NdexException | RuntimeException e) {
 			// The output can no longer be written to. The caller reports the original failure.
 			failure.addSuppressed(e);
@@ -1870,7 +1894,8 @@ public class NetworkQueryManager {
 		if (nodeIds == null)
 			throw new NdexException("Node Ids are missing in the query object.");
 				
-		CXWriter writer = new CXWriter(out, true);
+		// This writer checks the aspect files that are copied into the result as they are.
+		CXWriter writer = new Cx2ResultWriter(out);
 		List<CxMetadata> md = prepareMetadataCX2() ;
 		writer.writeMetadata(md);
 		

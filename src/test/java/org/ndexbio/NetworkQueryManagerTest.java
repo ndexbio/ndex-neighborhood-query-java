@@ -6,6 +6,7 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.NoSuchFileException;
 import java.time.Duration;
 import java.util.Collection;
@@ -42,9 +43,15 @@ import org.ndexbio.model.cx.SupportElement;
 import org.ndexbio.model.exceptions.NdexException;
 import org.ndexbio.model.object.SimplePathQuery;
 
+import com.fasterxml.jackson.core.JsonGenerator;
+import com.fasterxml.jackson.core.JsonParseException;
+import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.RuntimeJsonMappingException;
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 
 /**
  *
@@ -604,15 +611,16 @@ public class NetworkQueryManagerTest {
 	/** A query on a network that is not on disk fails before anything is written. The result is still a document with a status. */
 	@ParameterizedTest
 	@MethodSource("queries")
-	public void testQueryOnMissingNetworkEndsWithFailedStatus(String name, boolean cx2, QueryRun queryRun) throws IOException {
+	public void testQueryOnMissingNetworkEndsWithFailedStatus(String name, boolean cx2, int depth, QueryRun queryRun) throws IOException {
 		UUID missing = UUID.fromString("0c0c0c0c-0000-4000-8000-000000000001");
+		NetworkQueryManager query = new NetworkQueryManager(missing, pathQuery(depth));
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 
-		FileNotFoundException e = assertThrows(FileNotFoundException.class, () -> queryRun.run(missing, out));
+		FileNotFoundException e = assertThrows(FileNotFoundException.class, () -> queryRun.run(query, out));
 
 		assertEquals("Network " + missing + " has no " + (cx2 ? "CX2" : "CX1") + " aspects on disk.", e.getMessage());
-		String error = "The query failed on the server with an internal error (FileNotFoundException). The result is incomplete."
-				+ " Cause: " + e.getMessage();
+		String error = "The query failed because the aspect files of the network could not be read. The result is incomplete."
+				+ " Reference: " + query.getFailureReference();
 		JsonNode cx = new ObjectMapper().reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(out.toByteArray());
 		if (cx2) {
 			assertEquals("[{\"CXVersion\":\"2.0\",\"hasFragments\":true},{\"metaData\":[]},"
@@ -625,19 +633,19 @@ public class NetworkQueryManagerTest {
 
 	@FunctionalInterface
 	interface QueryRun {
-		void run(UUID networkId, OutputStream out) throws IOException, NdexException;
+		void run(NetworkQueryManager query, OutputStream out) throws IOException, NdexException;
 	}
 
-	/** Every way into the query engine that the service uses, in both formats. */
+	/** Every way into the query engine that the service uses, in both formats: the name, the format, the search depth and the call. */
 	static Stream<Arguments> queries() {
 		Set<Long> nodeIds = Set.of(165L, 157L);
 		return Stream.of(
-				Arguments.of("neighborhood", false, (QueryRun) (id, out) -> new NetworkQueryManager(id, pathQuery(1)).neighbourhoodQuery(out, nodeIds)),
-				Arguments.of("direct", false, (QueryRun) (id, out) -> new NetworkQueryManager(id, pathQuery(1)).interConnectQuery(out, nodeIds)),
-				Arguments.of("interconnect", false, (QueryRun) (id, out) -> new NetworkQueryManager(id, pathQuery(2)).interConnectQuery(out, nodeIds)),
-				Arguments.of("neighborhood", true, (QueryRun) (id, out) -> new NetworkQueryManager(id, pathQuery(1)).neighbourhoodQueryCX2(out, nodeIds, false)),
-				Arguments.of("direct", true, (QueryRun) (id, out) -> new NetworkQueryManager(id, pathQuery(1)).interConnectQueryCX2(out, nodeIds, false)),
-				Arguments.of("interconnect", true, (QueryRun) (id, out) -> new NetworkQueryManager(id, pathQuery(2)).interConnectQueryCX2(out, nodeIds, false)));
+				Arguments.of("neighborhood", false, 1, (QueryRun) (query, out) -> query.neighbourhoodQuery(out, nodeIds)),
+				Arguments.of("direct", false, 1, (QueryRun) (query, out) -> query.interConnectQuery(out, nodeIds)),
+				Arguments.of("interconnect", false, 2, (QueryRun) (query, out) -> query.interConnectQuery(out, nodeIds)),
+				Arguments.of("neighborhood", true, 1, (QueryRun) (query, out) -> query.neighbourhoodQueryCX2(out, nodeIds, false)),
+				Arguments.of("direct", true, 1, (QueryRun) (query, out) -> query.interConnectQueryCX2(out, nodeIds, false)),
+				Arguments.of("interconnect", true, 2, (QueryRun) (query, out) -> query.interConnectQueryCX2(out, nodeIds, false)));
 	}
 
 	private static SimplePathQuery pathQuery(int depth) {
@@ -650,7 +658,7 @@ public class NetworkQueryManagerTest {
 	/** The output is gone, for example because the caller closed the connection. The failure of the query is what is thrown. */
 	@ParameterizedTest
 	@MethodSource("queries")
-	public void testFailureIsThrownWhenTheOutputCannotBeWritten(String name, boolean cx2, QueryRun queryRun) {
+	public void testFailureIsThrownWhenTheOutputCannotBeWritten(String name, boolean cx2, int depth, QueryRun queryRun) {
 		OutputStream closed = new OutputStream() {
 			@Override
 			public void write(int b) throws IOException {
@@ -658,7 +666,7 @@ public class NetworkQueryManagerTest {
 			}
 		};
 
-		IOException e = assertThrows(IOException.class, () -> queryRun.run(NETWORK_ID, closed));
+		IOException e = assertThrows(IOException.class, () -> queryRun.run(new NetworkQueryManager(NETWORK_ID, pathQuery(depth)), closed));
 
 		assertEquals("Pipe closed", e.getMessage());
 	}
@@ -674,26 +682,57 @@ public class NetworkQueryManagerTest {
 		assertFalse(NetworkQueryManager.hasAspects(missing, true));
 	}
 
-	/** The message of an NdexException is written for the caller. Any other exception is an internal error, followed by its message. */
+	// The error of a failed query is one of three sentences and a reference. The tests below compare the whole error,
+	// so they also show that nothing of the exception is in it: no path, no class name and no value of the network.
+	private static final String REFERENCE = "0a1b2c3d";
+	private static final String PARSE_ERROR = "The query failed because an aspect file of the network could not be parsed."
+			+ " The result is incomplete. Reference: 0a1b2c3d";
+	private static final String READ_ERROR = "The query failed because the aspect files of the network could not be read."
+			+ " The result is incomplete. Reference: 0a1b2c3d";
+	private static final String INTERNAL_ERROR = "The query failed on the server with an internal error."
+			+ " The result is incomplete. Reference: 0a1b2c3d";
+	private static final String SECRET_PATH = "/opt/ndex/data/5d186918-4dfd-11ef-a7fd-005056ae23aa/aspects_cx2/nodes";
+
+	/** The exceptions are the ones an AspectIterator throws: when it opens a file, and wrapped in a RuntimeException when it reads on. */
 	@Test
-	public void testErrorMessageForAFailedQuery() {
-		assertEquals("Can't rename the attribute.", NetworkQueryManager.errorMessageFor(new NdexException("Can't rename the attribute.")));
-		assertEquals("The query failed on the server with an internal error (NoSuchFileException). The result is incomplete."
-				+ " Cause: /opt/ndex/data/5d186918-4dfd-11ef-a7fd-005056ae23aa/aspects/nodes",
-				NetworkQueryManager.errorMessageFor(new NoSuchFileException("/opt/ndex/data/5d186918-4dfd-11ef-a7fd-005056ae23aa/aspects/nodes")));
-		assertEquals("The query failed on the server with an internal error (NullPointerException). The result is incomplete."
-				+ " Cause: Cannot invoke \"java.util.Map.get(Object)\"",
-				NetworkQueryManager.errorMessageFor(new NullPointerException("Cannot invoke \"java.util.Map.get(Object)\"")));
+	public void testErrorMessageForAnAspectFileThatCannotBeParsed() {
+		JsonParseException notJson = new JsonParseException((JsonParser) null, "Unrecognized token 'secret-value': was expecting (JSON String, Number)");
+		assertEquals(PARSE_ERROR, NetworkQueryManager.errorMessageFor(notJson, REFERENCE));
+		assertEquals(PARSE_ERROR, NetworkQueryManager.errorMessageFor(new RuntimeException(notJson.getMessage(), notJson), REFERENCE));
+
+		MismatchedInputException wrongType = MismatchedInputException.from((JsonParser) null, Long.class,
+				"Cannot deserialize value of type `java.lang.Long` from String \"secret-value\" (through reference chain: org.ndexbio.cx2.aspect.element.core.CxNode[\"id\"])");
+		assertEquals(PARSE_ERROR, NetworkQueryManager.errorMessageFor(wrongType, REFERENCE));
+		assertEquals(PARSE_ERROR, NetworkQueryManager.errorMessageFor(new RuntimeJsonMappingException(wrongType.getMessage(), wrongType), REFERENCE));
 	}
 
-	/** An exception without a message of its own is explained by the nearest cause that has one. If there is none, nothing is added. */
 	@Test
-	public void testErrorMessageForAFailedQueryUsesTheMessageOfTheCause() {
-		Exception wrapped = new IllegalStateException(null, new RuntimeException(" ", new IOException("The disk is gone.")));
-		assertEquals("The query failed on the server with an internal error (IllegalStateException). The result is incomplete."
-				+ " Cause: The disk is gone.", NetworkQueryManager.errorMessageFor(wrapped));
-		assertEquals("The query failed on the server with an internal error (NullPointerException). The result is incomplete.",
-				NetworkQueryManager.errorMessageFor(new NullPointerException()));
+	public void testErrorMessageForAnAspectFileThatCannotBeRead() {
+		assertEquals(READ_ERROR, NetworkQueryManager.errorMessageFor(new NoSuchFileException(SECRET_PATH), REFERENCE));
+		assertEquals(READ_ERROR, NetworkQueryManager.errorMessageFor(new AccessDeniedException(SECRET_PATH), REFERENCE));
+		assertEquals(READ_ERROR, NetworkQueryManager.errorMessageFor(new FileNotFoundException(SECRET_PATH + " (Permission denied)"), REFERENCE));
+		assertEquals(READ_ERROR, NetworkQueryManager.errorMessageFor(new IllegalStateException(new NoSuchFileException(SECRET_PATH)), REFERENCE));
+	}
+
+	/** Everything else is an internal error. That includes an NdexException, and an element that can't be written as JSON. */
+	@Test
+	public void testErrorMessageForAnyOtherFailure() {
+		assertEquals(INTERNAL_ERROR, NetworkQueryManager.errorMessageFor(new NullPointerException("Cannot invoke \"java.util.Map.get(Object)\""), REFERENCE));
+		assertEquals(INTERNAL_ERROR, NetworkQueryManager.errorMessageFor(new NullPointerException(), REFERENCE));
+		assertEquals(INTERNAL_ERROR, NetworkQueryManager.errorMessageFor(new NdexException("Starting new aspect fragment for secret-value is not allowed here."), REFERENCE));
+		assertEquals(INTERNAL_ERROR, NetworkQueryManager.errorMessageFor(new IOException("Pipe closed"), REFERENCE));
+		assertEquals(INTERNAL_ERROR, NetworkQueryManager.errorMessageFor(
+				JsonMappingException.from((JsonGenerator) null, "No serializer found for class org.ndexbio.cx2.aspect.element.core.CxNode"), REFERENCE));
+	}
+
+	/** The reference is short enough to read out, and each query has its own. */
+	@Test
+	public void testFailureReference() {
+		NetworkQueryManager first = new NetworkQueryManager(NETWORK_ID, pathQuery(1));
+		NetworkQueryManager second = new NetworkQueryManager(NETWORK_ID, pathQuery(1));
+
+		assertTrue(first.getFailureReference(), first.getFailureReference().matches("[0-9a-f]{8}"));
+		assertFalse(first.getFailureReference().equals(second.getFailureReference()));
 	}
 
 	private static void assertQuerynodeIsTheOnlyNodeAttribute(Cx2Network net) {
