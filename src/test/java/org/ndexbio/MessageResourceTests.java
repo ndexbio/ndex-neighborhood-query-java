@@ -262,7 +262,15 @@ public class MessageResourceTests {
 
 		assertEquals(200, response.statusCode());
 		assertJsonContentType(response);
-		assertEquals(MAPPER.readTree("{\"status\":\"online\"}"), MAPPER.readTree(response.body()));
+		JsonNode status = MAPPER.readTree(response.body());
+		assertEquals("online", status.path("status").asText());
+		// The build, which deploy/deploy.sh compares with the jar it installed.
+		assertEquals(BuildInfo.VERSION, status.path("version").asText());
+		assertEquals(BuildInfo.COMMIT, status.path("commit").asText());
+		assertEquals(BuildInfo.BRANCH, status.path("branch").asText());
+		assertEquals(BuildInfo.TIME, status.path("buildTime").asText());
+		assertEquals(Set.of("status", "version", "commit", "branch", "buildTime"),
+				Set.copyOf(MAPPER.convertValue(status, Map.class).keySet()));
 	}
 
 	/** The other tests replace Solr, so this one checks that the application the service really deploys starts. */

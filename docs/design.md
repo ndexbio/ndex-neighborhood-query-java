@@ -44,6 +44,7 @@ All classes are in the `org.ndexbio` package.
 | Class | Responsibility |
 |---|---|
 | `App` | Entry point. Reads the system properties, sets the data directory, and starts the embedded Jetty server with the RESTEasy servlet mounted at `/query` |
+| `BuildInfo` | The version, commit and branch of the build, read from `build.properties`, which Maven fills in. `/status` reports them, and the [deploy script](../deploy/README.md) checks them |
 | `NeighborhoodQueryApplication` | JAX-RS application. Registers the resource and the two exception mappers |
 | `MessageResource` | The REST endpoints. Resolves the starting nodes, starts a writer thread, and returns the stream |
 | `NetworkQueryManager` | The query engine. One instance per request. Reads aspect files and writes the result network |

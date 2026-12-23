@@ -6,8 +6,8 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
-import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -84,8 +84,14 @@ public class MessageResource {
   @Path("/status")
   @Produces("application/json")
   public Map<String,String> printMessage() {
-     Map<String,String> result = new HashMap<>();
+     // The build is reported so that a deployment can check that the jar it installed is the
+     // one answering. An older process still holding the port would report a different commit.
+     Map<String,String> result = new LinkedHashMap<>();
      result.put("status", "online");
+     result.put("version", BuildInfo.VERSION);
+     result.put("commit", BuildInfo.COMMIT);
+     result.put("branch", BuildInfo.BRANCH);
+     result.put("buildTime", BuildInfo.TIME);
      return result;
   }
   

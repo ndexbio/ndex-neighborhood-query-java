@@ -18,6 +18,12 @@
 		<maven-shade-plugin.version>3.6.2</maven-shade-plugin.version>
 		<maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
 		<junitVersion>5.14.5</junitVersion>	
+		<!-- What the status endpoint reports about the build. CI sets the commit and the branch
+		     with -Dbuild.commit and -Dbuild.branch. See src/main/resources/org/ndexbio/build.properties. -->
+		<build.commit>unknown</build.commit>
+		<build.branch>unknown</build.branch>
+		<maven.build.timestamp.format>yyyy-MM-dd'T'HH:mm:ss'Z'</maven.build.timestamp.format>
+		<build.time>${maven.build.timestamp}</build.time>
 	</properties>
 
 	<dependencies>
@@ -153,6 +159,23 @@
 
 	<build>
 		<finalName>NDExQuery-${project.version}</finalName>
+		<resources>
+			<!-- Only build.properties has ${...} placeholders for Maven to fill in. -->
+			<resource>
+				<directory>src/main/resources</directory>
+				<filtering>true</filtering>
+				<includes>
+					<include>org/ndexbio/build.properties</include>
+				</includes>
+			</resource>
+			<resource>
+				<directory>src/main/resources</directory>
+				<filtering>false</filtering>
+				<excludes>
+					<exclude>org/ndexbio/build.properties</exclude>
+				</excludes>
+			</resource>
+		</resources>
 		<plugins>
 			<plugin>
 				<groupId>org.jacoco</groupId>

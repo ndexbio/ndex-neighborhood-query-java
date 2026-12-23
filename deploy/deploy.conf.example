@@ -1,0 +1,22 @@
+# Settings of deploy.sh on a server. Install it as deploy.conf next to deploy.sh.
+# Keep the deploy.conf of a real server out of this repository.
+
+# The branches this server accepts builds of, separated by spaces. Required.
+# A production server would have "master", a development server "develop master".
+ALLOWED_BRANCHES="develop master"
+
+# The user that owns the files and runs the service. When somebody else runs
+# deploy.sh it switches to this user with sudo. Empty: run as whoever calls it.
+RUN_AS=the-service-user
+
+# A JDK. Empty: the JDK of the jar tool on the PATH.
+JAVA_HOME=/path/to/jdk
+
+# The rest are the defaults. Remove the # to change one.
+#PORT=8284
+#SERVICE=ndex-query.service
+#SYSTEMCTL=/usr/bin/systemctl
+# Number of jars kept in releases/
+#KEEP=5
+# Seconds to wait for the restarted service to answer
+#START_TIMEOUT=30

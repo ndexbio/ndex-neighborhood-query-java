@@ -23,11 +23,22 @@ recorded by running the service against the test network in
 
 ## GET /status
 
-Returns `200` with:
+Returns `200` with the build that is running:
 
 ```json
-{"status":"online"}
+{"status":"online","version":"1.2.0-SNAPSHOT","commit":"820a7f7c0d1e4b5a9f3e2d1c0b9a8f7e6d5c4b3a","branch":"develop","buildTime":"2026-12-23T23:06:32Z"}
 ```
+
+| Field | Value |
+|---|---|
+| `status` | Always `online` |
+| `version` | The version in `pom.xml` |
+| `commit` | The commit the jar was built from. `unknown` for a jar that CI did not build |
+| `branch` | The branch CI built it from, or `unknown` |
+| `buildTime` | When the jar was built, in UTC |
+
+`deploy/deploy.sh` uses `commit` to check that the build it installed is the one
+answering.
 
 ## POST /network/{networkId}/query
 

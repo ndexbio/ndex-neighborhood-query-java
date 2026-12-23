@@ -71,11 +71,15 @@ mkdir logs
 java -jar target/NDExQuery-<VERSION>.jar
 ```
 
-The service listens on port 8284. Check that it is up with:
+The service listens on port 8284. Check that it is up, and which build it is,
+with:
 
 ```Bash
 curl http://localhost:8284/query/v1/status
 ```
+
+If the service cannot start, for example because the port is in use, it ends
+with exit code 1.
 
 Console output is written to `logs/queries_<date>.log` in the directory the
 service is started from. The service does not start if the `logs` directory is
@@ -98,6 +102,20 @@ java -Dndex.queryport=9000 -Dndex.fileRepoPrefix=/data/ndex/ -jar target/NDExQue
 The NDEx REST server finds this service through its `NeighborhoodQueryURL`
 property, for example
 `NeighborhoodQueryURL=http://localhost:8284/query/v1/network/`.
+
+### Deployment
+
+GitHub Actions publishes the jar of every push to `develop` and `master`. A
+script on the server, `deploy/deploy.sh`, downloads the jar of a branch, checks
+it, restarts the service and puts the previous build back if the new one does
+not come up:
+
+```Bash
+ssh -t <server> /path/to/the/service/deploy.sh develop
+```
+
+See [deploy/README.md](deploy/README.md) for how it works and how to set up a
+server.
 
 ### Example query
 
@@ -132,8 +150,10 @@ endpoints over HTTP: it starts the embedded server on a free port, reads the
 test networks in `src/test/resources` and replaces Solr with a fake.
 
 Pull requests are built and tested by GitHub Actions
-(`.github/workflows/ci.yml`), which runs `mvn verify`. The same build runs
-after every merge into `develop` or `master`.
+(`.github/workflows/ci.yml`), which runs `mvn verify` and then tests the deploy
+script with the jar (`deploy/test-deploy.sh`). The same build runs after every
+merge into `develop` or `master`, and its jar is published for
+[deployment](#deployment).
 
 Development happens on the `develop` branch; open pull requests against it.
 

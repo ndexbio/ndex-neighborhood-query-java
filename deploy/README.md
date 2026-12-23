@@ -1,0 +1,179 @@
+# Deploying the query service
+
+A server gets a new build with one command. Nobody builds a jar by hand or
+copies one to a server.
+
+```Bash
+ssh -t <server> /path/to/the/service/deploy.sh develop      # the latest build of develop
+ssh -t <server> /path/to/the/service/deploy.sh master       # the latest build of master
+ssh -t <server> /path/to/the/service/deploy.sh --rollback   # the build that ran before the last deploy
+ssh -t <server> /path/to/the/service/deploy.sh --status     # what is installed and what is running
+```
+
+This repository is public, so it has the mechanism and nothing about a
+particular server. Host names, directories, user names and the files installed
+on a server are kept elsewhere. Do not add them here.
+
+## How it works
+
+1. **CI builds the jar.** Every push to `develop` or `master`, which is what
+   merging a pull request is, runs `mvn verify` in GitHub Actions. If the tests
+   pass, the jar is published as the build of that branch.
+2. **The server downloads it.** `deploy.sh <branch>` on the server downloads
+   the build, checks it, installs it and restarts the service.
+3. **systemd runs the service.** It stops the old process before it starts the
+   new one, starts the service again if it dies, and starts it at boot.
+
+CI never connects to a server, and a server needs no credentials to download a
+build. That is why no secret and no server address is needed here.
+
+### What is on GitHub
+
+Each branch has one pre-release, `build-develop` or `build-master`, holding
+`NDExQuery.jar` and `NDExQuery.jar.sha256`. A new build replaces the files, so
+there is one jar per branch however many pull requests are merged, and nothing
+to clean up. The tag of the pre-release only holds it in place. It does not move
+and is not the commit of the build; the pre-release notes name that commit.
+
+### What deploy.sh checks
+
+| Check | If it fails |
+|---|---|
+| The branch is in `ALLOWED_BRANCHES` of this server | Nothing is changed |
+| The jar matches its SHA-256 checksum | Nothing is changed |
+| The jar says CI built it, and from the branch that was asked for | Nothing is changed |
+| After the restart, `/status` reports the commit of the new jar within 30 seconds | The build that ran before is put back and the service restarted |
+
+`deploy.sh` ends with `0` when the build is running, `1` when nothing was
+changed or the previous build is running again, and `2` when the service is
+probably down.
+
+If the build that CI published is the one running, `deploy.sh` says so and does
+nothing. You see this when you deploy before the CI run of your merge has
+finished. Wait for the run to end and deploy again.
+
+### What is on the server
+
+```
+/path/to/the/service/
+    deploy.sh
+    deploy.conf       settings of this server, such as the branches it accepts
+    deploy.log        one line per deploy: when, who, which build, the outcome
+    current.jar    -> releases/NDExQuery-1.2.0-SNAPSHOT-820a7f7.jar   (runs now)
+    previous.jar   -> releases/NDExQuery-1.2.0-SNAPSHOT-a973459.jar   (ran before)
+    releases/         the last 5 jars, named after their version and commit
+    logs/             the logs of the service
+```
+
+## Setting up a server
+
+Once per server, with `sudo`. The server needs a JDK, `curl`, `flock` and
+`sha256sum`, and must be able to reach `https://github.com`.
+
+Three files are specific to a server. Make them from the examples in this
+directory, and keep them somewhere private, not here:
+
+| File | From | Installed as |
+|---|---|---|
+| `ndex-query.service` | `ndex-query.service.example` | `/etc/systemd/system/ndex-query.service` |
+| `ndex-query.sudoers` | `ndex-query.sudoers.example` | `/etc/sudoers.d/ndex-query` |
+| `deploy.conf` | `deploy.conf.example` | `deploy.conf` in the directory of the service |
+
+In `deploy.conf`, `ALLOWED_BRANCHES` says which builds the server takes. A
+server that has `"master"` refuses a build of any other branch, whoever asks
+for it.
+
+With those three files and `deploy.sh` in the current directory on the server:
+
+```Bash
+APP=/path/to/the/service
+RUN_AS=the-service-user
+
+# The service, and the right of $RUN_AS to restart it
+sudo install -o root -g root -m 0644 ndex-query.service /etc/systemd/system/ndex-query.service
+sudo install -o root -g root -m 0440 ndex-query.sudoers /etc/sudoers.d/ndex-query
+sudo visudo -cf /etc/sudoers.d/ndex-query
+sudo systemctl daemon-reload
+sudo systemctl enable ndex-query.service
+
+# The deploy script and its settings
+sudo install -o "$RUN_AS" -m 0755 deploy.sh "$APP/deploy.sh"
+sudo install -o "$RUN_AS" -m 0644 deploy.conf "$APP/deploy.conf"
+
+# The first build
+"$APP/deploy.sh" develop
+```
+
+The sudoers file names `/usr/bin/systemctl`; check with `command -v systemctl`
+that this is where it is.
+
+### A server that already runs the service
+
+To keep the jar that runs today as the build to go back to, hand it over to
+systemd before the first deploy:
+
+```Bash
+cd "$APP"
+sudo -u "$RUN_AS" mkdir -p releases
+sudo -u "$RUN_AS" cp -p <the jar that runs> releases/NDExQuery-before-deploy-script.jar
+sudo -u "$RUN_AS" ln -s releases/NDExQuery-before-deploy-script.jar current.jar
+
+# Stop the process that runs now. This shows it, with its process id:
+sudo ss -ltnp 'sport = :8284'
+sudo kill <process id>
+
+sudo systemctl start ndex-query.service
+curl http://localhost:8284/query/v1/status
+```
+
+From then on the service must only be started by systemd. A process started by
+hand holds the port, and the service cannot start.
+
+## Using it
+
+If the user who runs `deploy.sh` is not `RUN_AS`, the script switches to that
+user with `sudo`, which may ask for a password. That is why the commands at the
+top use `ssh -t`.
+
+`/status` reports the build that is running:
+
+```json
+{"status":"online","version":"1.2.0-SNAPSHOT","commit":"820a7f7...","branch":"develop","buildTime":"2026-12-23T23:06:32Z"}
+```
+
+The service itself is managed like any systemd service:
+
+```Bash
+systemctl status ndex-query        # is it running, and since when
+sudo systemctl restart ndex-query
+sudo journalctl -u ndex-query      # why it did not start
+```
+
+To update `deploy.sh` on a server after it changed here, install it again.
+
+## When a deploy fails
+
+`deploy.sh` prints the state of the service and the end of its log, and
+`deploy.log` records the failure.
+
+| Message | Cause |
+|---|---|
+| `Could not download ...` | CI has not published a build of that branch yet, or the server cannot reach GitHub |
+| `The checksum of the downloaded jar is wrong` | Usually CI is replacing the build at that moment. Try again in a minute |
+| `That build is already running` | Not a failure. CI has not finished the build of your merge |
+| `Port ... is answered by a process that ndex-query.service did not start` | Someone started the jar by hand. Stop that process and deploy again |
+| `sudo: a password is required` | The sudoers file is missing, or `systemctl` is not at `/usr/bin/systemctl` |
+| `status=203/EXEC` in `systemctl status` | systemd cannot run the `java` in `ExecStart`. Check the path. With SELinux, run `sudo restorecon -R` on the directory of the JDK |
+
+## Testing the deploy script
+
+`deploy/test-deploy.sh <jar>` runs `deploy.sh` against a jar of the service in
+a temporary directory: a first deploy, a second one, a wrong checksum, a build
+that does not start, a rollback and more. It needs Linux. CI runs it on every
+build. On a Mac:
+
+```Bash
+mvn package -DskipTests
+docker run --rm --init -v "$PWD":/repo:ro eclipse-temurin:21-jdk \
+    bash /repo/deploy/test-deploy.sh /repo/target/NDExQuery-1.2.0-SNAPSHOT.jar
+```
