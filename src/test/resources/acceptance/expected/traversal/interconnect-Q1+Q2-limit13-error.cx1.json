@@ -58,7 +58,7 @@
  {"elementCount":13,"idCounter":120,"name":"edges","version":"1.0"},
  {"elementCount":3,"name":"networkAttributes","version":"1.0"},
  {"elementCount":2,"name":"nodeAttributes","version":"1.0"},
- {"elementCount":5,"idCounter":2,"name":"nodes","version":"1.0"}
+ {"elementCount":5,"idCounter":9,"name":"nodes","version":"1.0"}
 ]},
 {"status":[{"error":"","success":true}]}
 ]

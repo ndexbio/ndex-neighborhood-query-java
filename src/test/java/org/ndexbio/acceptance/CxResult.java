@@ -23,7 +23,9 @@ import com.fasterxml.jackson.databind.SerializationFeature;
  *
  * Reading it checks what does not depend on the query: the document is complete JSON, it starts
  * and ends the way its format requires, and in CX2 the attribute declarations come before the
- * aspects that use them.
+ * aspects that use them. A result that is a success also has to agree with itself: whatever
+ * refers to a node or an edge refers to one that is in the result, and the metadata counts the
+ * elements that are there. A result that ended with an error is incomplete, and is not checked for that.
  *
  * {@link #canonical()} gives the result in a form that can be compared with a stored one.
  */
@@ -38,6 +40,14 @@ final class CxResult {
 
 	/** The fields that identify an element or the element it belongs to, used to order elements. */
 	private static final List<String> ID_FIELDS = List.of("@id", "id", "po", "node", "applies_to");
+
+	/** The aspects whose elements belong to nodes, with the field that holds the ids of those nodes. */
+	private static final Map<String, String> NODE_REFERENCES = Map.of("nodeAttributes", "po", "cartesianLayout", "node",
+			"functionTerms", "po", "nodeCitations", "po", "nodeSupports", "po", "nodeBypasses", "id");
+
+	/** The aspects whose elements belong to edges, with the field that holds the ids of those edges. */
+	private static final Map<String, String> EDGE_REFERENCES = Map.of("edgeAttributes", "po",
+			"edgeCitations", "po", "edgeSupports", "po", "edgeBypasses", "id");
 
 	private final Format format;
 	private final JsonNode head;
@@ -85,6 +95,73 @@ final class CxResult {
 						() -> "attributeDeclarations must come before " + aspectName);
 			}
 		}
+
+		if (isSuccess()) {
+			checkReferences();
+			checkMetaData();
+		}
+	}
+
+	/**
+	 * Whatever refers to a node, an edge, a citation or a support has to refer to one that is in
+	 * the result. A reference to anything else is left over from the network that was queried, or
+	 * was made up by the query, and a client that follows it finds nothing.
+	 */
+	private void checkReferences() {
+		Set<Long> nodes = nodeIds();
+		Set<Long> edges = edgeIds();
+		assertRefersTo(nodes, "nodes", "edges", "s");
+		assertRefersTo(nodes, "nodes", "edges", "t");
+		NODE_REFERENCES.forEach((aspectName, field) -> assertRefersTo(nodes, "nodes", aspectName, field));
+		EDGE_REFERENCES.forEach((aspectName, field) -> assertRefersTo(edges, "edges", aspectName, field));
+		for (String links : List.of("nodeCitations", "edgeCitations"))
+			assertRefersTo(longs("citations", "@id"), "citations", links, "citations");
+		for (String links : List.of("nodeSupports", "edgeSupports"))
+			assertRefersTo(longs("supports", "@id"), "supports", links, "supports");
+
+		// The visual properties of single nodes and edges in CX1. In CX2 they are the bypasses above.
+		for (JsonNode properties : elements("cyVisualProperties")) {
+			String of = properties.path("properties_of").asText();
+			if (of.equals("nodes") || of.equals("edges")) {
+				assertTrue((of.equals("nodes") ? nodes : edges).contains(properties.path("applies_to").asLong()),
+						() -> "cyVisualProperties has properties of one of the " + of + " that is not in the result: " + properties);
+			}
+		}
+	}
+
+	private void assertRefersTo(Set<Long> present, String what, String aspectName, String field) {
+		Set<Long> absent = longs(aspectName, field);
+		absent.removeAll(present);
+		assertEquals(Set.of(), absent, () -> "The field " + field + " of " + aspectName + " refers to " + what
+				+ " that are not in the result. The result has " + present);
+	}
+
+	/**
+	 * The metadata has to describe the elements that are in the result: an element count is the
+	 * number of elements of the aspect, and no element has an id above the id counter of its
+	 * aspect, which is where a client starts when it gives ids to elements it adds. Where an
+	 * aspect is in the metadata at both ends of the document, the later entry is the one that counts.
+	 */
+	private void checkMetaData() {
+		Map<String, Long> elementCounts = new TreeMap<>();
+		Map<String, Long> idCounters = new TreeMap<>();
+		List<JsonNode> entries = new ArrayList<>(preMetaData);
+		entries.addAll(postMetaData);
+		for (JsonNode entry : entries) {
+			String aspectName = entry.path("name").asText();
+			if (entry.path("elementCount").isNumber())
+				elementCounts.put(aspectName, entry.get("elementCount").asLong());
+			if (entry.path("idCounter").isNumber())
+				idCounters.put(aspectName, entry.get("idCounter").asLong());
+		}
+
+		elementCounts.forEach((aspectName, count) -> assertEquals(elements(aspectName).size(), count.longValue(),
+				() -> "The element count of " + aspectName + " in the metadata is not the number of its elements in the result"));
+		idCounters.forEach((aspectName, idCounter) -> {
+			long highestId = ids(aspectName).stream().mapToLong(Long::longValue).max().orElse(0);
+			assertTrue(highestId <= idCounter, () -> "The metadata gives the id counter of " + aspectName + " as " + idCounter
+					+ ", and the result has one with the id " + highestId);
+		});
 	}
 
 	/** The status that ends the document. It is wrapped in a status aspect, except when the CX2 writer reports an error. */

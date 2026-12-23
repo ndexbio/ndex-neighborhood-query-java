@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.net.URI;
@@ -61,6 +62,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.ndexbio.cx2.aspect.element.core.Cx2Network;
 import org.ndexbio.cx2.aspect.element.core.CxNode;
+import org.ndexbio.cx2.io.CXReader;
+import org.ndexbio.cx2.io.CXWriter;
 import org.ndexbio.cxio.util.CxConstants;
 import org.ndexbio.model.object.SimplePathQuery;
 import org.slf4j.Logger;
@@ -137,6 +140,16 @@ public class MessageResourceTests {
 	private static final String INTERCONNECT_QUERY = "/network/" + NETWORK_ID + "/interconnectquery";
 
 	private static final String EDGE_LIMIT_EXCEEDED = "EdgeLimitExceeded";
+
+	/**
+	 * The empty network in CX2. It is written out here, and not taken from the service, so that
+	 * a change of what the service answers is a change of this text too. The one in CX1 is
+	 * {@link CxConstants#EMPTY_NETWORK} of ndex-object-model.
+	 */
+	private static final String EMPTY_CX2_NETWORK = "[{\"CXVersion\":\"2.0\",\"hasFragments\":false},{\"metaData\":[]},{\"status\":[{\"success\":true}]}]";
+
+	/** An id that no node of the networks has. */
+	private static final long NOT_A_NODE = 999999L;
 
 	/** What the fake Solr index finds for a search string. Any other search string finds nothing. */
 	private static final Map<String, List<String>> SOLR_INDEX = Map.of(
@@ -439,37 +452,83 @@ public class MessageResourceTests {
 
 	// ---------------------------------------------------------------- empty node set
 
-	/** The empty network is a CX1 document whatever the output format asked for. */
+	/** A query without query nodes is answered with the empty network of the format that was asked for. */
 	@Test
 	public void testEmptyNodeIdsReturnsEmptyNetwork() throws Exception {
-		for (String endpoint : List.of(NEIGHBORHOOD_QUERY, NEIGHBORHOOD_QUERY + "?outputCX2=true",
-				INTERCONNECT_QUERY, INTERCONNECT_QUERY + "?outputCX2=true")) {
-			HttpResponse<String> response = post(endpoint, query("B", 1, List.of()));
-
-			assertEquals(200, response.statusCode(), endpoint);
-			assertJsonContentType(response);
-			assertEquals(CxConstants.EMPTY_NETWORK, response.body(), endpoint);
-			assertSuccess(MAPPER.readTree(response.body()));
+		for (String endpoint : List.of(NEIGHBORHOOD_QUERY, INTERCONNECT_QUERY)) {
+			assertEmptyCX1Network(post(endpoint, query("B", 1, List.of())));
+			assertEmptyCX2Network(post(endpoint + "?outputCX2=true", query("B", 1, List.of())));
+			// What is asked of a result that is not there makes no difference.
+			assertEmptyCX2Network(post(endpoint + "?outputCX2=true&preserveCoordinates=true", query("B", 2, List.of(), 1, true)));
 		}
 		assertTrue(solrClients.isEmpty(), "Solr is not asked when the request has node ids");
 	}
 
-	/** Node ids that are not in the network are not an error. The result is a complete document without nodes or edges. */
+	/**
+	 * The service has the empty CX2 network as a text, because ndex-object-model has one for CX1
+	 * only. It has to stay the document that the CX2 writer of ndex-object-model writes for a
+	 * network without aspects, and one that its CX2 readers read.
+	 */
 	@Test
-	public void testNodeIdsNotInNetwork() throws Exception {
-		HttpResponse<String> cx1Response = post(NEIGHBORHOOD_QUERY, query("X", 1, List.of(999999L)));
-		HttpResponse<String> cx2Response = post(NEIGHBORHOOD_QUERY + "?outputCX2=true", query("X", 1, List.of(999999L)));
+	public void testEmptyCX2NetworkIsTheOneOfTheObjectModel() throws Exception {
+		ByteArrayOutputStream written = new ByteArrayOutputStream();
+		CXWriter writer = new CXWriter(written, false);
+		writer.writeMetadata(List.of());
+		writer.finish();
+
+		assertEquals(EMPTY_CX2_NETWORK, MessageResource.EMPTY_CX2_NETWORK);
+		assertEquals(STRICT_READER.readTree(written.toByteArray()), STRICT_READER.readTree(MessageResource.EMPTY_CX2_NETWORK));
+		assertReadAsEmptyCX2Network(MessageResource.EMPTY_CX2_NETWORK);
+	}
+
+	/**
+	 * Node ids that are not in the network are not an error. The result is a complete document
+	 * without nodes or edges, and nothing in it stands for the ids: no node is flagged as a query
+	 * node, and the metadata counts no node.
+	 */
+	@ParameterizedTest(name = "{0} with depth {1}")
+	@CsvSource({ "query,1", "interconnectquery,1", "interconnectquery,2" })
+	public void testNodeIdsNotInNetwork(String endpoint, int depth) throws Exception {
+		String path = "/network/" + NETWORK_ID + "/" + endpoint;
+		HttpResponse<String> cx1Response = post(path, query("X", depth, List.of(NOT_A_NODE)));
+		HttpResponse<String> cx2Response = post(path + "?outputCX2=true", query("X", depth, List.of(NOT_A_NODE)));
 
 		assertEquals(200, cx1Response.statusCode());
-		JsonNode cx1 = MAPPER.readTree(cx1Response.body());
+		JsonNode cx1 = STRICT_READER.readTree(cx1Response.body());
 		assertEquals(Set.of(), ids(aspect(cx1, "nodes"), "@id"));
 		assertEquals(Set.of(), ids(aspect(cx1, "edges"), "@id"));
+		assertEquals(List.of(), aspect(cx1, "nodeAttributes"), "attributes of nodes that are not in the result");
+		assertEquals(0, nodeCountInMetaDataCX1(cx1), "nodes counted in the metadata");
 		assertSuccess(cx1);
 
 		assertEquals(200, cx2Response.statusCode());
-		JsonNode cx2 = MAPPER.readTree(cx2Response.body());
+		JsonNode cx2 = STRICT_READER.readTree(cx2Response.body());
 		assertEquals(Set.of(), ids(aspect(cx2, "nodes"), "id"));
 		assertEquals(Set.of(), ids(aspect(cx2, "edges"), "id"));
+		assertSuccess(cx2);
+	}
+
+	/**
+	 * A node id that is not in the network is left out. The query nodes that are in the network
+	 * are answered as if it had not been asked for: B and its 4 neighbors, of which B is the query node.
+	 */
+	@Test
+	public void testNodeIdNotInNetworkIsLeftOutOfTheResult() throws Exception {
+		HttpResponse<String> cx1Response = post(NEIGHBORHOOD_QUERY, query("B X", 1, List.of(B, NOT_A_NODE)));
+		HttpResponse<String> cx2Response = post(NEIGHBORHOOD_QUERY + "?outputCX2=true", query("B X", 1, List.of(B, NOT_A_NODE)));
+
+		assertEquals(200, cx1Response.statusCode());
+		JsonNode cx1 = STRICT_READER.readTree(cx1Response.body());
+		assertEquals(Set.of(A, B, C, E, F), ids(aspect(cx1, "nodes"), "@id"));
+		assertEquals(Set.of(B), queryNodesCX1(cx1));
+		assertEquals(Set.of(B), ids(aspect(cx1, "nodeAttributes"), "po"), "nodes with attributes");
+		assertEquals(5, nodeCountInMetaDataCX1(cx1), "nodes counted in the metadata");
+		assertSuccess(cx1);
+
+		assertEquals(200, cx2Response.statusCode());
+		JsonNode cx2 = STRICT_READER.readTree(cx2Response.body());
+		assertEquals(Set.of(A, B, C, E, F), ids(aspect(cx2, "nodes"), "id"));
+		assertEquals(Set.of(B), queryNodesCX2(cx2));
 		assertSuccess(cx2);
 	}
 
@@ -499,15 +558,16 @@ public class MessageResourceTests {
 		assertSolrWasAskedOnce(NETWORK_ID, "A B");
 	}
 
+	/** A search that finds no node is answered with the empty network of the format that was asked for. */
 	@Test
 	public void testSearchStringWithoutMatchReturnsEmptyNetwork() throws Exception {
 		for (String endpoint : List.of(NEIGHBORHOOD_QUERY, INTERCONNECT_QUERY)) {
 			forgetSolrRequests();
+			assertEmptyCX1Network(post(endpoint, query("no such node", 1, null)));
+			assertSolrWasAskedOnce(NETWORK_ID, "no such node");
 
-			HttpResponse<String> response = post(endpoint, query("no such node", 1, null));
-
-			assertEquals(200, response.statusCode(), endpoint);
-			assertEquals(CxConstants.EMPTY_NETWORK, response.body(), endpoint);
+			forgetSolrRequests();
+			assertEmptyCX2Network(post(endpoint + "?outputCX2=true", query("no such node", 1, null)));
 			assertSolrWasAskedOnce(NETWORK_ID, "no such node");
 		}
 	}
@@ -973,6 +1033,44 @@ public class MessageResourceTests {
 			ids.add(element.get(idField).asLong());
 		}
 		return ids;
+	}
+
+	/** The number of nodes that the metadata of a CX1 document gives, or 0 if it gives none. The last metadata that gives it counts. */
+	private static long nodeCountInMetaDataCX1(JsonNode cx) {
+		long count = 0;
+		for (JsonNode entry : aspect(cx, "metaData")) {
+			if (entry.path("name").asText().equals("nodes") && entry.has("elementCount"))
+				count = entry.get("elementCount").asLong();
+		}
+		return count;
+	}
+
+	private static void assertEmptyCX1Network(HttpResponse<String> response) throws JsonProcessingException {
+		assertEquals(200, response.statusCode(), () -> response.uri().toString());
+		assertJsonContentType(response);
+		assertEquals(CxConstants.EMPTY_NETWORK, response.body(), () -> response.uri().toString());
+		assertSuccess(MAPPER.readTree(response.body()));
+	}
+
+	private static void assertEmptyCX2Network(HttpResponse<String> response) throws Exception {
+		assertEquals(200, response.statusCode(), () -> response.uri().toString());
+		assertJsonContentType(response);
+		assertEquals(EMPTY_CX2_NETWORK, response.body(), () -> response.uri().toString());
+		assertReadAsEmptyCX2Network(response.body());
+	}
+
+	/**
+	 * The CX2 readers of ndex-object-model, which is what a client written in Java reads a result
+	 * with, have to read the document as a network without nodes and edges. They fail on a CX1 document.
+	 */
+	private static void assertReadAsEmptyCX2Network(String document) throws Exception {
+		Cx2Network network = new Cx2Network(new ByteArrayInputStream(document.getBytes(StandardCharsets.UTF_8)));
+		assertEquals(Map.of(), network.getNodes(), "nodes");
+		assertEquals(Map.of(), network.getEdges(), "edges");
+		assertNull(network.getErrorMessage(), "error");
+
+		CXReader reader = new CXReader(new ByteArrayInputStream(document.getBytes(StandardCharsets.UTF_8)));
+		assertFalse(reader.iterator().hasNext(), "The document has an aspect element");
 	}
 
 	private static Set<Long> queryNodesCX1(JsonNode cx) {

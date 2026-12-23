@@ -10,6 +10,7 @@ import static org.ndexbio.acceptance.SampleNetwork.ANNOTATED;
 import static org.ndexbio.acceptance.SampleNetwork.NODES_ONLY;
 import static org.ndexbio.acceptance.SampleNetwork.QUERY_MODES;
 import static org.ndexbio.acceptance.SampleNetwork.TRAVERSAL;
+import static org.ndexbio.acceptance.SampleNetwork.UNKNOWN_NODE;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -388,6 +389,59 @@ public class QueryAcceptanceTest {
 		assertResult(service.run(NODES_ONLY, neighborhood(1, "Solo1").as(format)), NODES_ONLY, "Solo1", Set.of(), "Solo1");
 		assertResult(service.run(NODES_ONLY, direct("Solo1", "Solo2").as(format)), NODES_ONLY, "Solo1 Solo2", Set.of(), "Solo1 Solo2");
 		assertResult(service.run(NODES_ONLY, interconnect("Solo1", "Solo2").as(format)), NODES_ONLY, "Solo1 Solo2", Set.of(), "Solo1 Solo2");
+	}
+
+	// ---------------------------------------------------------------- query nodes that the network does not have
+
+	/**
+	 * A query node id that is not a node of the network is left out of the query. The result is
+	 * the one of the other query nodes: no node, no attribute and no count in the metadata stands
+	 * for the id. That nothing in a result refers to a node which is not in it, and that the
+	 * metadata counts the nodes which are, is checked whenever a result is read, see {@link CxResult}.
+	 */
+	@ParameterizedTest
+	@EnumSource(Format.class)
+	public void testQueryNodeThatIsNotInTheNetworkIsLeftOut(Format format) throws Exception {
+		assertExample(service.run(QUERY_MODES, neighborhood(1, "B", UNKNOWN_NODE).as(format)),
+				"A B C E F", "A-B A-C A-F B-C B-E B-F C-F", "B");
+		assertExample(service.run(QUERY_MODES, adjacent(1, "B", UNKNOWN_NODE).as(format)), "A B C E F", "A-B B-C B-E B-F", "B");
+		assertExample(service.run(QUERY_MODES, direct("A", "B", UNKNOWN_NODE).as(format)), "A B", "A-B", "A B");
+		assertExample(service.run(QUERY_MODES, interconnect("A", "B", UNKNOWN_NODE).as(format)),
+				"A B C F", "A-B A-C A-F B-C B-F C-F", "A B");
+	}
+
+	/**
+	 * When none of the query nodes is in the network, the result has no nodes, no edges and no
+	 * query nodes. It is not an error, and it is still a result of that network, with its provenance.
+	 */
+	@ParameterizedTest
+	@EnumSource(Format.class)
+	public void testQueryForNodesThatAreNotInTheNetworkHasNoNodes(Format format) throws Exception {
+		for (Query query : List.of(neighborhood(1, UNKNOWN_NODE), adjacent(1, UNKNOWN_NODE), direct(UNKNOWN_NODE), interconnect(UNKNOWN_NODE))) {
+			CxResult result = service.run(QUERY_MODES, query.as(format));
+
+			assertTrue(result.isSuccess(), () -> query.label() + " failed: " + result.error());
+			assertEquals(Set.of(), result.nodeIds(), () -> "nodes of " + query.label());
+			assertEquals(Set.of(), result.edgeIds(), () -> "edges of " + query.label());
+			assertEquals(Set.of(), result.queryNodeIds(), () -> "query nodes of " + query.label());
+			assertEquals(QUERY_MODES.uuid(), result.networkAttribute("prov:wasDerivedFrom"), query.label());
+		}
+	}
+
+	/**
+	 * A query without query nodes, which is also what a search that finds nothing comes to, is
+	 * answered with an empty network: a document without aspects. It has to be a document of the
+	 * format that was asked for, which is checked when the result is read.
+	 */
+	@ParameterizedTest
+	@EnumSource(Format.class)
+	public void testQueryWithoutQueryNodesIsAnEmptyNetwork(Format format) throws Exception {
+		for (Query query : List.of(neighborhood(1), adjacent(1), direct(), interconnect())) {
+			CxResult result = service.run(QUERY_MODES, query.as(format));
+
+			assertTrue(result.isSuccess(), () -> query.label() + " failed: " + result.error());
+			assertEquals(Set.of(), result.aspectNames(), () -> "aspects of " + query.label());
+		}
 	}
 
 	// ---------------------------------------------------------------- helpers
