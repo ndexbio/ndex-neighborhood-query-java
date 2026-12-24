@@ -81,6 +81,11 @@ is started. `deploy.sh --status` says when there is such a note. A `--rollback`
 that finds one stops after undoing it, because going back to what ran before is
 what a rollback is for.
 
+If the links cannot be put back, the note stays and the script stops there,
+whatever it was asked to do, until a run can put them back. The links then do
+not say which build ran, and a deploy on top of that would take the wrong jar
+for it and could delete the right one.
+
 **A rollback obeys `ALLOWED_BRANCHES` too.** `deploy.sh --rollback` refuses to go
 back to a build of a branch the server does not accept, which can happen when
 the setting was changed after that build was deployed. Two things are not held
@@ -203,6 +208,7 @@ To update `deploy.sh` on a server after it changed here, install it again.
 | `a link in ... could not be changed` | `current.jar` or `previous.jar` could not be replaced: check the owner of the directory and the free space |
 | `... cannot be read with .../jar` | The JDK in `JAVA_HOME` does not work, or the jar is damaged |
 | `An earlier run of this script was cut off while switching to ...` | That run was killed. This run first puts back what ran before, or finds that the switch had finished |
+| `The switch that was cut off could not be undone, so nothing else was done` | The links could not be put back. Find out why they cannot be changed (owner of the directory, free space), then run the script again |
 | `releases/... is here already and is not the jar that was downloaded` | The file in `releases/` is damaged. Delete it and deploy again |
 | `The previous build ... is a build of '...', which this server does not accept` | `ALLOWED_BRANCHES` was narrowed after that build was deployed. Deploy a build of an accepted branch instead |
 | `sudo: a password is required` | The sudoers file is missing, or `systemctl` is not at `/usr/bin/systemctl` |

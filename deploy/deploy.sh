@@ -266,8 +266,9 @@ prune() {
 	local current previous count=0 name
 	current=$(link_target current.jar)
 	previous=$(link_target previous.jar)
-	# Without knowing which jar runs, nothing is deleted.
-	if [ -z "$current" ]; then
+	# Without knowing which jar runs, nothing is deleted. Nor while there is a note of a
+	# switch: it may name a jar that no link points at now.
+	if [ -z "$current" ] || [ -e "$JOURNAL" ]; then
 		return 0
 	fi
 	while IFS= read -r name; do
@@ -319,19 +320,21 @@ clear_journal() {
 
 # Points the two links at what they pointed at before the switch. A link that is right
 # already is left alone. Fails when a link could not be changed.
+#
+# current.jar goes first, and previous.jar is only touched once that worked. Until then
+# previous.jar points at the build that ran, and must go on doing so: it is what keeps
+# that jar from being deleted and what a rollback goes to.
 restore_links() {
-	local failed=0
 	if [ -n "$BEFORE_CURRENT" ] && [ "$(link_target current.jar)" != "$BEFORE_CURRENT" ]; then
-		point current.jar "$BEFORE_CURRENT" || failed=1
+		point current.jar "$BEFORE_CURRENT" || return 1
 	fi
 	if [ -n "$BEFORE_PREVIOUS" ]; then
 		if [ "$(link_target previous.jar)" != "$BEFORE_PREVIOUS" ]; then
-			point previous.jar "$BEFORE_PREVIOUS" || failed=1
+			point previous.jar "$BEFORE_PREVIOUS" || return 1
 		fi
 	elif [ -L "$APP_DIR/previous.jar" ]; then
-		rm -f -- "${APP_DIR:?}/previous.jar" || failed=1
+		rm -f -- "${APP_DIR:?}/previous.jar" || return 1
 	fi
-	return "$failed"
 }
 
 # Deletes the jar that this run added to releases/, unless a link points at it. A jar
@@ -423,9 +426,11 @@ undo_switch() { # <what>
 	fi
 	log "Going back to $back"
 	if ! restore_links; then
+		# The note stays. It is the only record of what the links should point at, and
+		# while it is there no run does anything but try this again.
 		record "$what, and the links could not be put back"
 		log "The links could not be put back: current.jar -> $(link_target current.jar), previous.jar -> $(link_target previous.jar)."
-		log "The next run of this script tries again."
+		log "The next run of this script tries again, and does nothing else until that works."
 		return 2
 	fi
 	if [ -n "$BEFORE_BUILD" ] && [ "$(service_build)" = "$BEFORE_BUILD" ]; then
@@ -444,8 +449,11 @@ undo_switch() { # <what>
 		return 0
 	fi
 	show_failure
+	# The links are as they were before the switch, so the note has nothing left to say.
+	# current.jar points at the build that should run, though it does not run now.
+	clear_journal
 	record "$what, and going back to $back failed too"
-	log "Going back to $back failed too. The next run of this script tries again."
+	log "Going back to $back failed too."
 	return 2
 }
 
@@ -744,6 +752,13 @@ trap '' PIPE
 
 if [ -e "$JOURNAL" ]; then
 	resume_unfinished
+	# If the note is still there, the links could not be put back, and they do not say
+	# which build ran. A deploy from here would take the wrong jar for it, write a new
+	# note over this one, and could delete the jar that did run. So nothing else is done.
+	if [ "$RESUMED" = failed ] && [ -e "$JOURNAL" ]; then
+		printf 'ERROR: The switch that was cut off could not be undone, so nothing else was done. Find out why the links in %s cannot be changed, then run this script again.\n' "$APP_DIR" >&2 || true
+		exit 2
+	fi
 fi
 
 if [ "$1" = --rollback ]; then

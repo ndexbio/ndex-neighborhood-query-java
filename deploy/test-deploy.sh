@@ -551,6 +551,49 @@ if [ -e "$APP/.switch" ]; then fail "the note of the switch is still there"; els
 link current.jar "$JAR_F"
 link previous.jar "$JAR_D"
 
+step "A switch that was cut off and cannot be undone stops the next deploy"
+publish broken develop
+deploy_interrupted KILL 137 develop
+link current.jar "$JAR_C"
+link previous.jar "$JAR_F"
+publish e develop
+echo "$APP/current.jar" > "$T/fail-mv-to"
+deploy 2 develop
+says "could not be undone"
+if [ -e "$APP/.switch" ]; then pass "the note of the switch is still there"; else fail "the note of the switch is gone"; fi
+if [ -f "$APP/releases/$JAR_F" ]; then pass "the last build that worked is still there"; else fail "the last build that worked was deleted"; fi
+link current.jar "$JAR_C"
+link previous.jar "$JAR_F"
+if grep -q "^Deployed" "$T/output"; then fail "it deployed all the same"; else pass "nothing was deployed"; fi
+
+step "The run after that undoes the switch, and then deploys"
+deploy 0 develop
+says "Going back to $JAR_F"
+answering "$E"
+link current.jar "$JAR_E"
+link previous.jar "$JAR_F"
+if [ -e "$APP/.switch" ]; then fail "the note of the switch is still there"; else pass "the note of the switch is gone"; fi
+deploy 0 --rollback
+answering "$F"
+link current.jar "$JAR_F"
+link previous.jar "$JAR_E"
+
+step "A switch that was cut off is undone, but the build that ran does not start: the deploy goes on from the right links"
+publish broken develop
+deploy_interrupted KILL 137 develop
+publish e develop
+touch "$T/fail-next-restart"
+deploy 0 develop
+says "Going back to $JAR_F failed too"
+answering "$E"
+link current.jar "$JAR_E"
+link previous.jar "$JAR_F"
+if [ -e "$APP/.switch" ]; then fail "the note of the switch is still there"; else pass "the note of the switch is gone"; fi
+deploy 0 --rollback
+answering "$F"
+link current.jar "$JAR_F"
+link previous.jar "$JAR_E"
+
 step "The status"
 deploy 0 --status
 says "Installed: $JAR_F"
