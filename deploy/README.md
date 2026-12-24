@@ -41,6 +41,7 @@ and is not the commit of the build; the pre-release notes name that commit.
 |---|---|
 | The branch is in `ALLOWED_BRANCHES` of this server | Nothing is changed |
 | The jar matches its SHA-256 checksum | Nothing is changed |
+| The jar can be looked into with the `jar` tool of the JDK. For a rollback, the previous jar can | Nothing is changed. A jar that cannot be read is never taken for one that has no branch |
 | The jar says CI built it, and from the branch that was asked for | Nothing is changed |
 | After the restart, the process that systemd started reports the commit and the branch of the new jar on `/status` within 30 seconds | The build that ran before is put back and the service restarted |
 | The links `current.jar` and `previous.jar` can be changed | Nothing is changed, and the service is not restarted |
@@ -50,9 +51,10 @@ and is not the commit of the build; the pre-release notes name that commit.
 changed or the previous build is running again, and `2` when the service is
 probably down.
 
-If the build that CI published is the one installed and the service is running
-it, `deploy.sh` says so and does nothing. You see this when you deploy before
-the CI run of your merge has finished. Wait for the run to end and deploy again.
+If the build that CI published is the one installed, its jar is there with the
+right checksum, and the service is running it, `deploy.sh` says so and does
+nothing. You see this when you deploy before the CI run of your merge has
+finished. Wait for the run to end and deploy again.
 
 A build is a commit of a branch, built at some time. When `develop` and `master`
 are at the same commit, their jars are two builds with two file names, and
@@ -67,10 +69,17 @@ script compares the `pid` in the answer with the process id systemd has for the
 service, and only an answer from that process counts. For this the unit has to
 start `java` itself, as the example does, not a script that starts it.
 
-**`previous.jar` is set before `current.jar` changes.** If the script is killed
-outright, which it cannot react to, the service may be left on a build that was
-never seen running. `deploy.sh --rollback` then still goes back to the build
-that ran before.
+**A script that is killed leaves a note.** Before a link changes, the script
+writes down in `.switch` which jar it is switching to and what the two links
+point at, and it deletes that when the switch is over. A script that is cut
+short by a signal puts things back itself. One that is killed outright, with
+`kill -9`, cannot, and may leave the service down on a build that was never seen
+running. The next run of `deploy.sh`, a deploy or a rollback, finds the note and
+deals with it first: if the build that was being switched to runs, the switch
+had got far enough; otherwise the links go back and the build that ran before
+is started. `deploy.sh --status` says when there is such a note. A `--rollback`
+that finds one stops after undoing it, because going back to what ran before is
+what a rollback is for.
 
 **A rollback obeys `ALLOWED_BRANCHES` too.** `deploy.sh --rollback` refuses to go
 back to a build of a branch the server does not accept, which can happen when
@@ -86,6 +95,7 @@ restores what was running.
     deploy.sh
     deploy.conf       settings of this server, such as the branches it accepts
     deploy.log        one line per deploy: when, who, which build, the outcome
+    .switch           only while a switch is under way, or after a run was killed
     current.jar    -> releases/NDExQuery-1.2.0-SNAPSHOT-develop-820a7f7-3fa9c1d2.jar   (runs now)
     previous.jar   -> releases/NDExQuery-1.2.0-SNAPSHOT-develop-a973459-0b77e4a1.jar   (ran before)
     releases/         the last 5 jars, named after their version, branch, commit and checksum
@@ -191,6 +201,9 @@ To update `deploy.sh` on a server after it changed here, install it again.
 | `Port ... is answered by a process that ndex-query.service did not start` | Someone started the jar by hand. Stop that process and deploy again |
 | `Interrupted while switching to ...`, or `INTERRUPTED` in `deploy.log` | The deploy was cut short and put the previous build back. Deploy again |
 | `a link in ... could not be changed` | `current.jar` or `previous.jar` could not be replaced: check the owner of the directory and the free space |
+| `... cannot be read with .../jar` | The JDK in `JAVA_HOME` does not work, or the jar is damaged |
+| `An earlier run of this script was cut off while switching to ...` | That run was killed. This run first puts back what ran before, or finds that the switch had finished |
+| `releases/... is here already and is not the jar that was downloaded` | The file in `releases/` is damaged. Delete it and deploy again |
 | `The previous build ... is a build of '...', which this server does not accept` | `ALLOWED_BRANCHES` was narrowed after that build was deployed. Deploy a build of an accepted branch instead |
 | `sudo: a password is required` | The sudoers file is missing, or `systemctl` is not at `/usr/bin/systemctl` |
 | `status=203/EXEC` in `systemctl status` | systemd cannot run the `java` in `ExecStart`. Check the path. With SELinux, run `sudo restorecon -R` on the directory of the JDK |
@@ -200,8 +213,8 @@ To update `deploy.sh` on a server after it changed here, install it again.
 `deploy/test-deploy.sh <jar>` runs `deploy.sh` against a jar of the service in
 a temporary directory: a first deploy, a second one, a wrong checksum, a build
 that does not start, a rollback, a jar started by hand that holds the port, a
-deploy that loses its connection, a link that cannot be changed and more. It
-needs Linux. CI runs it on every build. On a Mac:
+deploy that loses its connection or is killed, a link that cannot be changed and
+more. It needs Linux. CI runs it on every build. On a Mac:
 
 ```Bash
 mvn package -DskipTests

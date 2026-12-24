@@ -92,32 +92,46 @@ SHIM
 chmod +x "$T/systemctl"
 
 # deploy.sh runs with this mv in front of the real one. It is mv, except for what a
-# test asked for by writing one of two files.
+# test asked for by writing one of two files:
+#   fail-mv-to   a path. The move to it fails, once.
+#   after-mv     three lines: a signal, a link, and the start of a jar name. Once that link
+#                has been pointed at such a jar, deploy.sh is sent the signal, once.
 REAL_MV=$(command -v mv)
 mkdir -p "$T/bin"
 cat > "$T/bin/mv" <<SHIM
 #!/bin/bash
 dst=\${!#}
 src=\${@:\$#-1:1}
-# The move to this path fails, once.
 if [ -e "$T/fail-mv-to" ] && [ "\$dst" = "\$(cat "$T/fail-mv-to")" ]; then
 	rm -f "$T/fail-mv-to"
 	echo "mv stand-in: cannot move to \$dst" >&2
 	exit 1
 fi
-# deploy.sh gets a SIGHUP right after current.jar was pointed at a jar whose name
-# starts like this, once.
-if [ -e "$T/hup-after-current-points-at" ] && [ "\$dst" = "$APP/current.jar" ] \\
-	&& [[ "\$(readlink "\$src")" == "releases/\$(cat "$T/hup-after-current-points-at")"* ]]; then
-	rm -f "$T/hup-after-current-points-at"
-	"$REAL_MV" "\$@"
-	code=\$?
-	kill -HUP "\$PPID"
-	exit \$code
+if [ -e "$T/after-mv" ]; then
+	{ read -r signal; read -r link; read -r jar; } < "$T/after-mv"
+	if [ "\$dst" = "\$link" ] && [[ "\$(readlink "\$src")" == "releases/\$jar"* ]]; then
+		rm -f "$T/after-mv"
+		"$REAL_MV" "\$@"
+		code=\$?
+		kill "-\$signal" "\$PPID"
+		exit \$code
+	fi
 fi
 exec "$REAL_MV" "\$@"
 SHIM
 chmod +x "$T/bin/mv"
+
+# The jar tool deploy.sh uses. It is the one of the JDK, until a test makes it fail.
+mkdir -p "$T/jdk/bin"
+cat > "$T/jdk/bin/jar" <<SHIM
+#!/bin/bash
+if [ -e "$T/fail-jar" ]; then
+	echo "jar stand-in: cannot run" >&2
+	exit 1
+fi
+exec "$JAVA_HOME/bin/jar" "\$@"
+SHIM
+chmod +x "$T/jdk/bin/jar"
 
 cleanup() {
 	"$T/systemctl" stop > /dev/null 2>&1 || true
@@ -134,7 +148,7 @@ DOWNLOAD_BASE=file://$PUBLISHED
 SYSTEMCTL=$T/systemctl
 SUDO=
 PORT=$PORT
-JAVA_HOME=$JAVA_HOME
+JAVA_HOME=$T/jdk
 KEEP=2
 START_TIMEOUT=20
 CONF
@@ -403,24 +417,33 @@ link previous.jar "$JAR_E"
 releases "$JAR_E $JAR_F"
 recorded "INTERRUPTED"
 
-step "A deploy that is killed outright can still be rolled back"
+step "A deploy that is killed outright is undone by the next run"
 deploy_interrupted KILL 137 develop
+answering nothing
+link current.jar "$JAR_C"
 link previous.jar "$JAR_F"
+deploy 0 --status
+says "was cut off while switching to $JAR_C"
 deploy 0 --rollback
+says "has been undone"
 answering "$F"
 link current.jar "$JAR_F"
+link previous.jar "$JAR_E"
+releases "$JAR_E $JAR_F"
+recorded "CUT OFF"
+if [ -e "$APP/.switch" ]; then fail "the note of the switch is still there"; else pass "the note of the switch is gone"; fi
 publish f develop
 
 step "A link that cannot be changed stops the deploy before anything is restarted"
 link current.jar "$JAR_F"
-link previous.jar "$JAR_C"
+link previous.jar "$JAR_E"
 PID_BEFORE=$(reported_pid)
 publish e develop
 echo "$APP/previous.jar" > "$T/fail-mv-to"
 deploy 1 develop
 says "Nothing was changed"
 link current.jar "$JAR_F"
-link previous.jar "$JAR_C"
+link previous.jar "$JAR_E"
 answering "$F"
 if [ "$(reported_pid)" = "$PID_BEFORE" ]; then pass "the service was not restarted"; else fail "the service was restarted"; fi
 deploy 0 develop
@@ -430,9 +453,9 @@ link previous.jar "$JAR_F"
 
 step "A signal while the previous build is being put back does not stop that"
 publish broken develop
-echo "NDExQuery-9.9.9-develop-${E:0:7}" > "$T/hup-after-current-points-at"
+printf '%s\n' HUP "$APP/current.jar" "NDExQuery-9.9.9-develop-${E:0:7}" > "$T/after-mv"
 deploy 1 develop
-if [ -e "$T/hup-after-current-points-at" ]; then fail "the signal was not sent"; else pass "the signal was sent right after current.jar went back"; fi
+if [ -e "$T/after-mv" ]; then fail "the signal was not sent"; else pass "the signal was sent right after current.jar went back"; fi
 says "$JAR_E is running again"
 answering "$E"
 link current.jar "$JAR_E"
@@ -463,6 +486,68 @@ link current.jar "$JAR_D"
 write_conf "develop master"
 deploy 0 --rollback
 answering "$F"
+link current.jar "$JAR_F"
+link previous.jar "$JAR_D"
+
+step "A jar that cannot be looked into is not taken for a jar that says nothing"
+deploy 0 --rollback
+answering "$D"
+link previous.jar "$JAR_F"
+write_conf "master"
+touch "$T/fail-jar"
+deploy 1 --rollback
+says "cannot be read"
+answering "$D"
+link current.jar "$JAR_D"
+deploy 1 master
+says "cannot be read"
+rm -f "$T/fail-jar"
+write_conf "develop master"
+
+step "A signal between the two links leaves both as they were"
+PID_BEFORE=$(reported_pid)
+publish e develop
+printf '%s\n' HUP "$APP/previous.jar" "NDExQuery-" > "$T/after-mv"
+deploy 129 develop
+if [ -e "$T/after-mv" ]; then fail "the signal was not sent"; else pass "the signal was sent right after previous.jar was changed"; fi
+link current.jar "$JAR_D"
+link previous.jar "$JAR_F"
+answering "$D"
+if [ "$(reported_pid)" = "$PID_BEFORE" ]; then pass "the service was not restarted"; else fail "the service was restarted"; fi
+deploy 0 --rollback
+answering "$F"
+link current.jar "$JAR_F"
+link previous.jar "$JAR_D"
+
+step "A deploy that is killed between the two links is undone by the next run"
+PID_BEFORE=$(reported_pid)
+printf '%s\n' KILL "$APP/previous.jar" "NDExQuery-" > "$T/after-mv"
+deploy 137 develop
+link current.jar "$JAR_F"
+link previous.jar "$JAR_F"
+deploy 0 --rollback
+says "has been undone"
+link current.jar "$JAR_F"
+link previous.jar "$JAR_D"
+answering "$F"
+if [ "$(reported_pid)" = "$PID_BEFORE" ]; then pass "the service was not restarted"; else fail "the service was restarted"; fi
+
+step "The jar that is installed has gone: a deploy of that build puts it back"
+publish f develop
+mv "$APP/releases/$JAR_F" "$T/gone.jar"
+deploy 0 develop
+if grep -q "already running" "$T/output"; then fail "it said the build is already running"; else pass "it did not say the build is already running"; fi
+if [ -f "$APP/releases/$JAR_F" ]; then pass "the jar is there again"; else fail "current.jar points at nothing"; fi
+answering "$F"
+link current.jar "$JAR_F"
+link previous.jar "$JAR_D"
+
+step "A switch that was cut off after its build came up needs nothing more"
+printf '%s\n' "$JAR_F" "$JAR_D" "" "" > "$APP/.switch"
+deploy 0 develop
+says "so that switch had got far enough"
+says "already running"
+if [ -e "$APP/.switch" ]; then fail "the note of the switch is still there"; else pass "the note of the switch is gone"; fi
 link current.jar "$JAR_F"
 link previous.jar "$JAR_D"
 

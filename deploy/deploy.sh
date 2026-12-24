@@ -10,7 +10,8 @@
 # it from <branch>. After the restart the script waits until the process that
 # systemd started reports that build on /status. If it does not, or if the
 # script is interrupted before it has seen that, the build that ran before is
-# put back.
+# put back. A script that is killed cannot do that, so it leaves a note of what
+# it was doing, and the next run of the script does it.
 #
 # This file lives in the directory the service runs from, next to deploy.conf,
 # which holds the settings of this server. Nothing about a particular server is
@@ -58,6 +59,10 @@ fi
 JAR=NDExQuery.jar
 BUILD_PROPERTIES=org/ndexbio/build.properties
 RELEASES=$APP_DIR/releases
+# The note of a switch from one build to another. It is written before a link changes
+# and deleted when the switch is over. A run that finds it knows that the run before it
+# was killed in the middle of a switch, and what the links pointed at before.
+JOURNAL=$APP_DIR/.switch
 
 # ---------------------------------------------------------------- helpers
 
@@ -70,9 +75,11 @@ die() {
 	exit 1
 }
 
-# Adds a line to deploy.log: when, who, what.
+# Adds a line to deploy.log: when, who, what. A log that cannot be written does not
+# stop a deploy.
 record() {
-	printf '%s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${SUDO_USER:-$(id -un)}" "$*" >> "$APP_DIR/deploy.log"
+	printf '%s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${SUDO_USER:-$(id -un)}" "$*" >> "$APP_DIR/deploy.log" \
+		|| log "WARNING: $APP_DIR/deploy.log could not be written."
 }
 
 usage() {
@@ -132,11 +139,34 @@ accepts() { # <branch>
 
 is_commit() { [[ $1 =~ ^[0-9a-f]{40}$ ]]; }
 
-# Prints a value from the build properties inside a jar, or nothing if the jar has none.
+sha256_of() { # <file>
+	sha256sum "$1" | sed 's/[[:space:]].*//'
+}
+
+# Unpacks the build properties of a jar, once in a run, and prints the directory they
+# are in. For a jar without them, which is a jar from before the service reported its
+# build, the directory has no such file.
+#
+# Fails when the jar cannot be read. That is not the same as a jar without properties,
+# and nothing may take the one for the other: a jar that could not be looked into has
+# not said that it is old, or which branch it is from.
+inspect() { # <path of the jar>
+	local key dir
+	key=$(printf '%s' "$1" | sha256sum | cut -c1-16) || return 1
+	dir=$WORK/inspected/$key
+	if [ ! -e "$dir/.read" ]; then
+		mkdir -p "$dir" || return 1
+		(cd "$dir" && "$JAR_TOOL" xf "$1" "$BUILD_PROPERTIES") > /dev/null 2>&1 || return 1
+		: > "$dir/.read" || return 1
+	fi
+	printf '%s\n' "$dir"
+}
+
+# Prints a value from the build properties of a jar, or nothing if the jar has none.
+# Fails when the jar cannot be read.
 jar_property() { # <path of the jar> <key>
 	local dir
-	dir=$(mktemp -d "$WORK/properties.XXXXXX")
-	(cd "$dir" && "$JAR_TOOL" xf "$1" "$BUILD_PROPERTIES") > /dev/null 2>&1 || true
+	dir=$(inspect "$1") || return 1
 	if [ -f "$dir/$BUILD_PROPERTIES" ]; then
 		sed -n "s/^$2=//p" "$dir/$BUILD_PROPERTIES" | tr -d '\r' | sed -n '1p'
 	fi
@@ -145,11 +175,14 @@ jar_property() { # <path of the jar> <key>
 # The build a jar must report once it runs, as "<commit> <branch> <build time>". The
 # time tells two jars of one commit apart, which is what CI makes when a run is started
 # again. Nothing for a jar from before the service reported its build.
+# Fails when the jar cannot be read.
 build_of() { # <path of the jar>
-	local commit
-	commit=$(jar_property "$1" commit)
+	local commit branch time
+	commit=$(jar_property "$1" commit) || return 1
 	if is_commit "$commit"; then
-		printf '%s %s %s\n' "$commit" "$(jar_property "$1" branch)" "$(jar_property "$1" time)"
+		branch=$(jar_property "$1" branch) || return 1
+		time=$(jar_property "$1" time) || return 1
+		printf '%s %s %s\n' "$commit" "$branch" "$time"
 	fi
 }
 
@@ -233,6 +266,10 @@ prune() {
 	local current previous count=0 name
 	current=$(link_target current.jar)
 	previous=$(link_target previous.jar)
+	# Without knowing which jar runs, nothing is deleted.
+	if [ -z "$current" ]; then
+		return 0
+	fi
 	while IFS= read -r name; do
 		count=$((count + 1))
 		if [ "$count" -le "$KEEP" ] || [ "$name" = "$current" ] || [ "$name" = "$previous" ]; then
@@ -245,23 +282,56 @@ prune() {
 
 # ---------------------------------------------------------------- switching builds
 
-# The switch that is under way. SWITCHING is the jar that current.jar was pointed at and
-# that has not been seen running yet; it is empty when no switch is under way. The other
-# two are what the links pointed at before. on_exit undoes a switch that is under way
-# when the script ends, whatever ends it.
+# The switch that is under way. SWITCHING is the jar that is being switched to and that
+# has not been seen running yet. It is empty when no switch is under way. The next
+# three are what the links pointed at before, and the build of the jar that ran.
+# on_exit undoes a switch that is under way when the script ends, whatever ends it.
 SWITCHING=
 BEFORE_CURRENT=
 BEFORE_PREVIOUS=
+BEFORE_BUILD=
 # The jar that this run added to releases/, if it added one.
 ADDED=
+# What became of a switch that an earlier run left unfinished: finished, undone or failed.
+RESUMED=
+# Set when this run has done what it was asked to do.
+DONE=
 
-# Points previous.jar at what it pointed at before the switch.
-restore_previous() {
-	if [ -n "$BEFORE_PREVIOUS" ]; then
-		point previous.jar "$BEFORE_PREVIOUS"
-	else
-		rm -f -- "${APP_DIR:?}/previous.jar"
+# While a build is being put back, nothing interrupts the script.
+shield() { trap '' HUP INT TERM; }
+
+# A signal ends the script through on_exit.
+unshield() {
+	trap 'exit 129' HUP
+	trap 'exit 130' INT
+	trap 'exit 143' TERM
+}
+
+# Writes the note of the switch that is about to start, in one step: the jar to switch
+# to, what the two links point at, and the jar this run added.
+write_journal() { # <file name in releases/>
+	printf '%s\n' "$1" "$BEFORE_CURRENT" "$BEFORE_PREVIOUS" "$ADDED" > "$JOURNAL.new" && mv -T "$JOURNAL.new" "$JOURNAL"
+}
+
+clear_journal() {
+	rm -f -- "${JOURNAL:?}"
+}
+
+# Points the two links at what they pointed at before the switch. A link that is right
+# already is left alone. Fails when a link could not be changed.
+restore_links() {
+	local failed=0
+	if [ -n "$BEFORE_CURRENT" ] && [ "$(link_target current.jar)" != "$BEFORE_CURRENT" ]; then
+		point current.jar "$BEFORE_CURRENT" || failed=1
 	fi
+	if [ -n "$BEFORE_PREVIOUS" ]; then
+		if [ "$(link_target previous.jar)" != "$BEFORE_PREVIOUS" ]; then
+			point previous.jar "$BEFORE_PREVIOUS" || failed=1
+		fi
+	elif [ -L "$APP_DIR/previous.jar" ]; then
+		rm -f -- "${APP_DIR:?}/previous.jar" || failed=1
+	fi
+	return "$failed"
 }
 
 # Deletes the jar that this run added to releases/, unless a link points at it. A jar
@@ -273,46 +343,76 @@ discard_added() {
 }
 
 # Makes a jar in releases/ the build to run, restarts the service and waits for the
-# build. previous.jar is set first, so from the moment current.jar changes --rollback
-# knows what ran before, also when this script does not live to finish.
+# build.
+#
+# Before a link changes, the switch is noted, in this script and in the note that
+# outlives it. previous.jar is set before current.jar, so --rollback knows what ran
+# before from the moment current.jar changes.
 #
 # Returns 0 when the build runs.
 # Returns 1 when it did not come up. The switch is still under way then, and
 #   undo_switch puts back what ran before.
-# Returns 3 when a link could not be changed. Then the links are as they were and the
-#   service was not restarted.
+# Returns 3 when the note or a link could not be written. The service was not
+#   restarted, and the links are as they were unless the note is still there.
+# Returns 4 when a jar could not be read. Nothing was changed.
 switch_to() { # <file name in releases/>
-	local name=$1
+	local name=$1 want
 	BEFORE_CURRENT=$(link_target current.jar)
 	BEFORE_PREVIOUS=$(link_target previous.jar)
-	if [ -n "$BEFORE_CURRENT" ] && [ "$BEFORE_CURRENT" != "$name" ] && [ -f "$RELEASES/$BEFORE_CURRENT" ]; then
-		point previous.jar "$BEFORE_CURRENT" || return 3
+	BEFORE_BUILD=
+	# Both jars are looked into now. Putting a build back must not depend on being able to.
+	want=$(build_of "$RELEASES/$name") || return 4
+	if [ -n "$BEFORE_CURRENT" ] && [ -f "$RELEASES/$BEFORE_CURRENT" ]; then
+		BEFORE_BUILD=$(build_of "$RELEASES/$BEFORE_CURRENT") || return 4
 	fi
+
 	SWITCHING=$name
-	if ! point current.jar "$name"; then
+	if ! write_journal "$name"; then
 		SWITCHING=
-		restore_previous || log "WARNING: previous.jar could not be put back. It points at $(link_target previous.jar)."
 		return 3
 	fi
+	if [ -n "$BEFORE_CURRENT" ] && [ "$BEFORE_CURRENT" != "$name" ] && [ -f "$RELEASES/$BEFORE_CURRENT" ]; then
+		if ! point previous.jar "$BEFORE_CURRENT"; then
+			abandon_switch
+			return 3
+		fi
+	fi
+	if ! point current.jar "$name"; then
+		abandon_switch
+		return 3
+	fi
+
 	log "Restarting $SERVICE"
-	if restart_and_wait "$(build_of "$RELEASES/$name")"; then
+	if restart_and_wait "$want"; then
 		SWITCHING=
+		clear_journal
 		return 0
 	fi
 	return 1
 }
 
-# Undoes the switch that is under way: the links go back to what they were and the
-# service is restarted. <what> says what went wrong, for deploy.log.
-# Returns 0 when the build that ran before runs again, 2 when it does not.
+# Gives up a switch before the service was restarted, because a link could not be
+# changed: the links go back. If they cannot, the note stays for the next run.
+abandon_switch() {
+	SWITCHING=
+	if restore_links; then
+		clear_journal
+	fi
+}
+
+# Undoes the switch that is under way: the links go back to what they were, and the
+# service is restarted unless it never left the build that ran before. <what> says what
+# happened, for deploy.log.
+# Returns 0 when the build that ran before runs, 2 when it does not.
 undo_switch() { # <what>
 	# From here on nothing interrupts the script. A deploy that was cut short relies on
 	# this, and so does one that failed: a signal that arrives now would otherwise end
 	# the script between the links and the restart, with the service down.
-	trap '' HUP INT TERM
+	shield
 	local what=$1 name=$SWITCHING back=$BEFORE_CURRENT previous
 	SWITCHING=
 	if [ -z "$back" ] || [ "$back" = "$name" ] || [ ! -f "$RELEASES/$back" ]; then
+		clear_journal
 		record "$what, and there was no other build to go back to"
 		log "There is no other build to go back to."
 		previous=$(link_target previous.jar)
@@ -322,13 +422,22 @@ undo_switch() { # <what>
 		return 2
 	fi
 	log "Going back to $back"
-	if ! point current.jar "$back"; then
-		record "$what, and current.jar could not be pointed back at $back"
-		log "current.jar could not be pointed back at $back. It points at $(link_target current.jar)."
+	if ! restore_links; then
+		record "$what, and the links could not be put back"
+		log "The links could not be put back: current.jar -> $(link_target current.jar), previous.jar -> $(link_target previous.jar)."
+		log "The next run of this script tries again."
 		return 2
 	fi
-	restore_previous || log "WARNING: previous.jar could not be put back. It points at $(link_target previous.jar)."
-	if restart_and_wait "$(build_of "$RELEASES/$back")"; then
+	if [ -n "$BEFORE_BUILD" ] && [ "$(service_build)" = "$BEFORE_BUILD" ]; then
+		# The switch ended before the restart, so the service never left that build.
+		clear_journal
+		discard_added
+		record "$what before the service was restarted, $back went on running"
+		log "$back is still running. The service was not restarted."
+		return 0
+	fi
+	if restart_and_wait "$BEFORE_BUILD"; then
+		clear_journal
 		discard_added
 		record "$what, went back to $back"
 		log "$back is running again. $(status_json)"
@@ -336,18 +445,29 @@ undo_switch() { # <what>
 	fi
 	show_failure
 	record "$what, and going back to $back failed too"
-	log "Going back to $back failed too."
+	log "Going back to $back failed too. The next run of this script tries again."
 	return 2
 }
 
 # Ends the script after a switch that did not work. <code> is what switch_to returned.
 give_up() { # <code> <what failed>
 	local code=0
-	if [ "$1" -eq 3 ]; then
-		discard_added
-		record "FAILED to $2: a link in $APP_DIR could not be changed. Nothing was changed"
-		die "Could not $2: a link in $APP_DIR could not be changed. Nothing was changed, and the service was not restarted."
-	fi
+	case $1 in
+		3)
+			discard_added
+			if [ -e "$JOURNAL" ]; then
+				record "FAILED to $2: a link in $APP_DIR could not be changed, and the links could not be put back"
+				die "Could not $2: a link in $APP_DIR could not be changed, and the links could not be put back: current.jar -> $(link_target current.jar), previous.jar -> $(link_target previous.jar). The service was not restarted. The next run of this script tries again."
+			fi
+			record "FAILED to $2: a link in $APP_DIR could not be changed. Nothing was changed"
+			die "Could not $2: a link in $APP_DIR could not be changed. Nothing was changed, and the service was not restarted."
+			;;
+		4)
+			discard_added
+			record "FAILED to $2: a jar could not be read with $JAR_TOOL. Nothing was changed"
+			die "Could not $2: a jar could not be read with $JAR_TOOL. Nothing was changed, and the service was not restarted."
+			;;
+	esac
 	log "It did not come up within $START_TIMEOUT seconds."
 	show_failure
 	undo_switch "FAILED to $2" || code=$?
@@ -358,16 +478,66 @@ give_up() { # <code> <what failed>
 	exit 2
 }
 
+# Deals with the switch that an earlier run left unfinished, because it was killed. If
+# the build it switched to runs, the switch had got far enough. Otherwise it is undone,
+# the way the run that started it would have undone it.
+resume_unfinished() {
+	local name="" want="" field
+	{ read -r name && read -r BEFORE_CURRENT && read -r BEFORE_PREVIOUS && read -r ADDED; } < "$JOURNAL" || true
+	for field in "$name" "$BEFORE_CURRENT" "$BEFORE_PREVIOUS" "$ADDED"; do
+		case $field in
+			*/*) die "$JOURNAL is damaged. Look at what current.jar and previous.jar point at, then delete it." ;;
+		esac
+	done
+	if [ -z "$name" ]; then
+		clear_journal
+		return 0
+	fi
+	log "An earlier run of this script was cut off while switching to $name."
+
+	BEFORE_BUILD=
+	if [ -n "$BEFORE_CURRENT" ] && [ -f "$RELEASES/$BEFORE_CURRENT" ]; then
+		BEFORE_BUILD=$(build_of "$RELEASES/$BEFORE_CURRENT") \
+			|| die "$BEFORE_CURRENT cannot be read with $JAR_TOOL, so the switch that was cut off cannot be dealt with. Nothing was changed."
+	fi
+	if [ "$(link_target current.jar)" = "$name" ] && [ -f "$RELEASES/$name" ]; then
+		want=$(build_of "$RELEASES/$name") \
+			|| die "$name cannot be read with $JAR_TOOL, so the switch that was cut off cannot be dealt with. Nothing was changed."
+		if [ -n "$want" ] && [ "$(service_build)" = "$want" ]; then
+			clear_journal
+			record "an earlier run was cut off while switching to $name, which is running"
+			log "$name is running, so that switch had got far enough."
+			RESUMED=finished
+		fi
+	fi
+	if [ -z "$RESUMED" ]; then
+		SWITCHING=$name
+		if undo_switch "CUT OFF while switching to $name"; then
+			RESUMED=undone
+		else
+			RESUMED=failed
+		fi
+		unshield
+	fi
+	SWITCHING=
+	BEFORE_CURRENT=
+	BEFORE_PREVIOUS=
+	BEFORE_BUILD=
+	ADDED=
+}
+
 # Runs when the script ends. A switch that is still under way then was cut short: the
 # connection was lost, somebody pressed Ctrl-C, or a command failed. The new build was
-# not seen running, so the build that ran before is put back.
+# not seen running, so what ran before is put back.
 on_exit() {
 	local code=$?
-	trap '' HUP INT TERM
+	shield
 	set +e
 	if [ -n "$SWITCHING" ]; then
 		log "Interrupted while switching to $SWITCHING."
 		undo_switch "INTERRUPTED while switching to $SWITCHING"
+	elif [ -z "$DONE" ]; then
+		discard_added
 	fi
 	rm -rf -- "${WORK:?}"
 	exit "$code"
@@ -392,11 +562,14 @@ deploy() { # <branch>
 	fetch "$url/$JAR" "$WORK/$JAR"
 
 	expected=$(sed -n '1s/[[:space:]].*//p' "$WORK/$JAR.sha256")
-	actual=$(sha256sum "$WORK/$JAR" | sed 's/[[:space:]].*//')
+	actual=$(sha256_of "$WORK/$JAR")
 	if [ ${#expected} -ne 64 ] || [ "$expected" != "$actual" ]; then
 		die "The checksum of the downloaded jar is wrong. Nothing was changed. If CI is publishing a build right now, try again in a minute."
 	fi
 
+	if ! inspect "$WORK/$JAR" > /dev/null; then
+		die "The downloaded jar cannot be read with $JAR_TOOL. Nothing was changed."
+	fi
 	version=$(jar_property "$WORK/$JAR" version)
 	commit=$(jar_property "$WORK/$JAR" commit)
 	built_from=$(jar_property "$WORK/$JAR" branch)
@@ -420,19 +593,23 @@ deploy() { # <branch>
 	# the start of the checksum keeps those two apart.
 	name=NDExQuery-$version-$branch-${commit:0:7}-${actual:0:8}.jar
 
-	# Nothing to do only when this is the jar that is installed and the service itself
-	# reports it. The commit on /status alone does not show that: a jar that was
-	# started by hand reports it too.
-	if [ "$(link_target current.jar)" = "$name" ] && [ "$(service_build)" = "$commit $branch $built_at" ]; then
+	# Nothing to do only when this very jar is installed, is the one that was downloaded,
+	# and is what the service itself reports. The commit on /status alone does not show
+	# that: a jar that was started by hand reports it too. And a link that points at this
+	# name does not show that the jar is there: a JVM goes on running without its file.
+	if [ "$(link_target current.jar)" = "$name" ] && [ -f "$RELEASES/$name" ] \
+		&& [ "$(sha256_of "$RELEASES/$name")" = "$actual" ] \
+		&& [ "$(service_build)" = "$commit $branch $built_at" ]; then
 		log "That build is already running. Nothing to do."
+		DONE=yes
 		return 0
 	fi
 
 	# A jar in releases/ is never written over: previous.jar may point at it, and it may
 	# be the only way back.
 	if [ -e "$RELEASES/$name" ]; then
-		if [ "$(sha256sum "$RELEASES/$name" | sed 's/[[:space:]].*//')" != "$actual" ]; then
-			die "releases/$name is here already and is not the jar that was downloaded. Nothing was changed."
+		if [ "$(sha256_of "$RELEASES/$name")" != "$actual" ]; then
+			die "releases/$name is here already and is not the jar that was downloaded. Nothing was changed. If that file is damaged, delete it and deploy again."
 		fi
 		# Its time becomes that of this deploy, which is what prune goes by.
 		touch "$RELEASES/$name"
@@ -445,13 +622,16 @@ deploy() { # <branch>
 	if [ "$code" -ne 0 ]; then
 		give_up "$code" "deploy $name"
 	fi
+	# The deploy is done. What follows is bookkeeping, and a signal does not undo it.
+	DONE=yes
+	shield
 	record "deployed $name (was ${BEFORE_CURRENT:-nothing})"
-	prune
+	prune || log "WARNING: old jars could not be deleted."
 	log "Deployed. $(status_json)"
 }
 
 rollback() {
-	local current previous built_from code=0
+	local current previous commit built_from code=0
 	current=$(link_target current.jar)
 	previous=$(link_target previous.jar)
 	if [ -z "$previous" ] || [ ! -f "$RELEASES/$previous" ]; then
@@ -464,8 +644,13 @@ rollback() {
 	# A rollback starts a build like a deploy does, so the same rule holds: only a build
 	# of a branch this server accepts. The settings may have changed since that build was
 	# deployed. A jar that CI did not build, which is the one a server had before its
-	# first deploy, has no branch and is not held to this.
-	if is_commit "$(jar_property "$RELEASES/$previous" commit)"; then
+	# first deploy, has no branch and is not held to this. But that is only known of a
+	# jar that could be looked into.
+	if ! inspect "$RELEASES/$previous" > /dev/null; then
+		die "The previous build, $previous, cannot be read with $JAR_TOOL, so it is not known which branch it was built from. Nothing was changed."
+	fi
+	commit=$(jar_property "$RELEASES/$previous" commit)
+	if is_commit "$commit"; then
 		built_from=$(jar_property "$RELEASES/$previous" branch)
 		if ! accepts "$built_from"; then
 			die "The previous build, $previous, is a build of '$built_from', which this server does not accept. It accepts: ${ALLOWED_BRANCHES:-nothing}. Nothing was changed."
@@ -478,12 +663,14 @@ rollback() {
 	if [ "$code" -ne 0 ]; then
 		give_up "$code" "roll back to $previous"
 	fi
+	DONE=yes
+	shield
 	record "rolled back from ${current:-nothing} to $previous"
 	log "Done. $(status_json)"
 }
 
 show_status() {
-	local answer
+	local answer unfinished=""
 	answer=$(status_json)
 	log "Installed: $(link_target current.jar)"
 	log "Previous:  $(link_target previous.jar)"
@@ -493,6 +680,11 @@ show_status() {
 		log "           That answer is NOT from $SERVICE. Another process holds port $PORT."
 	fi
 	log "Accepts:   $ALLOWED_BRANCHES"
+	if [ -e "$JOURNAL" ]; then
+		read -r unfinished < "$JOURNAL" || true
+		log "Unfinished: an earlier run of this script was cut off while switching to $unfinished."
+		log "           The next deploy or rollback deals with that first."
+	fi
 }
 
 fetch() { # <url> <file>
@@ -528,6 +720,10 @@ if [ "$1" = --status ]; then
 	show_status
 	exit 0
 fi
+case $1 in
+	--rollback) ;;
+	-*) die "Unknown option $1. Run $0 --help." ;;
+esac
 
 mkdir -p "$RELEASES" "$APP_DIR/logs"
 
@@ -540,16 +736,25 @@ rm -rf -- "${RELEASES:?}"/.incoming.*
 # On the same file system as releases/, so that the jar can be moved into place in one step.
 WORK=$(mktemp -d "$RELEASES/.incoming.XXXXXX")
 
-# A signal ends the script through on_exit, which puts back the build that ran before
-# when a switch is under way. A closed pipe must not end it before that.
+# A signal ends the script through on_exit, which puts back what ran before when a
+# switch is under way. A closed pipe must not end it before that.
 trap on_exit EXIT
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
+unshield
 trap '' PIPE
 
-case $1 in
-	--rollback) rollback ;;
-	-*) die "Unknown option $1. Run $0 --help." ;;
-	*) deploy "$1" ;;
-esac
+if [ -e "$JOURNAL" ]; then
+	resume_unfinished
+fi
+
+if [ "$1" = --rollback ]; then
+	if [ "$RESUMED" = undone ]; then
+		# Going back to what ran before that switch is what a rollback is for. One more
+		# step back would be one too many.
+		DONE=yes
+		log "The switch that was cut off has been undone. Nothing more to roll back."
+		exit 0
+	fi
+	rollback
+else
+	deploy "$1"
+fi
