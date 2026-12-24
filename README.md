@@ -105,10 +105,18 @@ property, for example
 
 ### Deployment
 
-GitHub Actions publishes the jar of every push to `develop` and `master`, once
-the tests have passed. Each branch has one pre-release on GitHub, `build-develop`
-or `build-master`, with `NDExQuery.jar` and `NDExQuery.jar.sha256`. A new build
-replaces the files, so there is one jar per branch.
+The jar of `develop` or of `master` is published when somebody asks for it. A
+merge does not publish anything. To ask, run the CI workflow by hand on the
+branch: on GitHub under Actions, CI, Run workflow, or with
+
+```Bash
+gh workflow run ci.yml --ref develop
+```
+
+The run builds and tests the branch as it is at that moment. Then it puts
+`NDExQuery.jar` and `NDExQuery.jar.sha256` in the pre-release `build-develop` or
+`build-master`, in place of the files of the build before. So there is one jar
+per branch.
 
 A deployment can rely on this:
 
@@ -154,8 +162,8 @@ test networks in `src/test/resources` and replaces Solr with a fake.
 
 Pull requests are built and tested by GitHub Actions
 (`.github/workflows/ci.yml`), which runs `mvn verify`. The same build runs
-after every merge into `develop` or `master`, and its jar is published for
-[deployment](#deployment).
+after every merge into `develop` or `master`. Run by hand on one of those
+branches, it also publishes the jar for [deployment](#deployment).
 
 Development happens on the `develop` branch; open pull requests against it.
 
