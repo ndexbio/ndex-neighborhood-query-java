@@ -269,7 +269,9 @@ public class MessageResourceTests {
 		assertEquals(BuildInfo.COMMIT, status.path("commit").asText());
 		assertEquals(BuildInfo.BRANCH, status.path("branch").asText());
 		assertEquals(BuildInfo.TIME, status.path("buildTime").asText());
-		assertEquals(Set.of("status", "version", "commit", "branch", "buildTime"),
+		// The process that answers, which deploy/deploy.sh compares with the one systemd started.
+		assertEquals(String.valueOf(ProcessHandle.current().pid()), status.path("pid").asText());
+		assertEquals(Set.of("status", "version", "commit", "branch", "buildTime", "pid"),
 				Set.copyOf(MAPPER.convertValue(status, Map.class).keySet()));
 	}
 

@@ -31,6 +31,7 @@ B=$(printf 'b%.0s' {1..40})
 C=$(printf 'c%.0s' {1..40})
 D=$(printf 'd%.0s' {1..40})
 E=$(printf 'e%.0s' {1..40})
+F=$(printf 'f%.0s' {1..40})
 
 # ---------------------------------------------------------------- the stand-in for systemctl
 cat > "$T/systemctl" <<SHIM
@@ -43,26 +44,47 @@ running() {
 	[ -r "/proc/\$pid/status" ] && ! grep -q '^State:[[:space:]]*Z' "/proc/\$pid/status"
 }
 stop() {
+	local tries=0
 	if running; then
 		kill "\$(cat "\$pidfile")"
-		while running; do sleep 0.1; done
+		# Like systemd: ask first, and kill what does not go.
+		while running; do
+			tries=\$((tries + 1))
+			if [ "\$tries" -eq 50 ]; then kill -9 "\$(cat "\$pidfile")"; fi
+			sleep 0.1
+		done
 	fi
 	rm -f "\$pidfile"
 }
 start() {
+	local clean=
+	# systemd starts a service with the signals at their defaults. A process started from
+	# here would inherit the ones that deploy.sh ignores while it puts a build back, and
+	# a JVM that ignores SIGTERM cannot be stopped.
+	if env --default-signal=TERM true 2> /dev/null; then clean="env --default-signal=TERM,INT"; fi
 	cd "$APP" && mkdir -p logs
-	nohup "$JAVA_HOME/bin/java" -Dndex.queryport=$PORT -jar "$APP/current.jar" >> "$APP/console.out" 2>&1 &
+	nohup \$clean "$JAVA_HOME/bin/java" -Dndex.queryport=$PORT -jar "$APP/current.jar" >> "$APP/console.out" 2>&1 &
 	echo \$! > "\$pidfile"
 }
 case \$1 in
-	restart) stop; start ;;
+	restart)
+		stop
+		# A restart that fails once, when a test asks for it.
+		if [ -e "$T/fail-next-restart" ]; then rm -f "$T/fail-next-restart"; echo "systemctl stand-in: the restart failed" >&2; exit 1; fi
+		start
+		;;
 	stop) stop ;;
 	is-active)
 		if running; then state=active; else state=inactive; fi
 		[ "\$2" = --quiet ] || echo \$state
 		[ \$state = active ] || exit 3
 		;;
-	show) echo LoadState=loaded ;;
+	show)
+		case \$3 in
+			LoadState) echo LoadState=loaded ;;
+			MainPID) if running; then echo "MainPID=\$(cat "\$pidfile")"; else echo MainPID=0; fi ;;
+		esac
+		;;
 	status) if running; then echo "running, pid \$(cat "\$pidfile")"; else echo "not running"; tail -n 3 "$APP/console.out" 2> /dev/null; fi ;;
 	*) echo "systemctl stand-in: unexpected \$*" >&2; exit 1 ;;
 esac
@@ -136,6 +158,41 @@ answering() { # <commit expected from /status, or "nothing">
 	commit=$(curl -fs --max-time 5 "http://localhost:$PORT/query/v1/status" 2> /dev/null | sed -n 's/.*"commit":"\([^"]*\)".*/\1/p') || true
 	if [ "${commit:-nothing}" = "$1" ]; then pass "/status answers with commit ${1:0:7}"; else fail "/status answers with commit ${commit:-nothing}, expected $1"; fi
 }
+answering_branch() { # <branch expected from /status>
+	local branch
+	branch=$(curl -fs --max-time 5 "http://localhost:$PORT/query/v1/status" 2> /dev/null | sed -n 's/.*"branch":"\([^"]*\)".*/\1/p') || true
+	if [ "$branch" = "$1" ]; then pass "/status answers with branch $1"; else fail "/status answers with branch ${branch:-nothing}, expected $1"; fi
+}
+recorded() { # <text expected in the last line of deploy.log>
+	local last
+	last=$(tail -n 1 "$APP/deploy.log")
+	case $last in
+		*"$1"*) pass "deploy.log ends with: $1" ;;
+		*) fail "deploy.log ends with: $last, expected: $1" ;;
+	esac
+}
+# Starts a jar the way somebody would by hand, outside the service, and waits for it to answer.
+start_by_hand() { # <jar>
+	(cd "$APP" && mkdir -p logs && exec "$JAVA_HOME/bin/java" -Dndex.queryport="$PORT" -jar "$1" > /dev/null 2>&1) &
+	STRAY=$!
+	for _ in $(seq 1 40); do curl -fs "http://localhost:$PORT/query/v1/status" > /dev/null 2>&1 && break; sleep 0.5; done
+}
+stop_by_hand() {
+	kill "$STRAY" 2> /dev/null || true
+	wait "$STRAY" 2> /dev/null || true
+}
+# Starts a deploy and sends it a signal while it waits for the restarted service.
+deploy_interrupted() { # <signal> <expected exit code> <argument>
+	local pid code=0
+	"$APP/deploy.sh" "$3" > "$T/output" 2>&1 &
+	pid=$!
+	for _ in $(seq 1 60); do grep -q "^Restarting" "$T/output" && break; sleep 0.5; done
+	sleep 3
+	kill "-$1" "$pid"
+	wait "$pid" 2> /dev/null || code=$?
+	sed 's/^/    | /' "$T/output"
+	if [ "$code" -eq "$2" ]; then pass "deploy.sh $3, sent $1, ended with $code"; else fail "deploy.sh $3, sent $1, ended with $code, expected $2"; fi
+}
 link() { # <link> <expected file name in releases/, or "nothing">
 	local target
 	target=$(basename "$(readlink "$APP/$1" 2> /dev/null || echo nothing)")
@@ -147,16 +204,20 @@ releases() { # <expected file names, sorted, separated by spaces>
 	if [ "$found" = "$1" ]; then pass "releases/ holds: $1"; else fail "releases/ holds: $found, expected: $1"; fi
 }
 
-JAR_A=NDExQuery-9.9.9-aaaaaaa.jar
-JAR_B=NDExQuery-9.9.9-bbbbbbb.jar
-JAR_D=NDExQuery-9.9.9-ddddddd.jar
-JAR_E=NDExQuery-9.9.9-eeeeeee.jar
+JAR_A=NDExQuery-9.9.9-develop-aaaaaaa.jar
+JAR_B=NDExQuery-9.9.9-develop-bbbbbbb.jar
+JAR_D=NDExQuery-9.9.9-master-ddddddd.jar
+JAR_E=NDExQuery-9.9.9-develop-eeeeeee.jar
+JAR_E_MASTER=NDExQuery-9.9.9-master-eeeeeee.jar
+JAR_F=NDExQuery-9.9.9-develop-fffffff.jar
 
 build a "$A" develop "$REAL_JAR"
 build b "$B" develop "$REAL_JAR"
 build broken "$C" develop
 build d "$D" master "$REAL_JAR"
 build e "$E" develop "$REAL_JAR"
+build e_master "$E" master "$REAL_JAR"
+build f "$F" develop "$REAL_JAR"
 build local unknown unknown "$REAL_JAR"
 
 step "A branch this server does not accept is refused"
@@ -172,6 +233,15 @@ step "A branch nothing was published for"
 deploy 1 master
 says "Could not download"
 releases ""
+
+step "The build that is asked for runs, but somebody started it by hand: that is not a deploy"
+publish a develop
+start_by_hand "$BUILDS/a.jar"
+answering "$A"
+deploy 2 develop
+says "Stop that process, then deploy again."
+stop_by_hand
+answering nothing
 
 step "The first deploy"
 deploy 0 develop
@@ -241,27 +311,73 @@ releases "$JAR_B $JAR_D"
 
 step "A process outside the service that holds the port is not mistaken for the new build"
 "$T/systemctl" stop
-(cd "$APP" && exec "$JAVA_HOME/bin/java" -Dndex.queryport="$PORT" -jar "$APP/releases/$JAR_B" > /dev/null 2>&1) &
-STRAY=$!
-for _ in $(seq 1 40); do curl -fs "http://localhost:$PORT/query/v1/status" > /dev/null 2>&1 && break; sleep 0.5; done
+start_by_hand "$APP/releases/$JAR_B"
 answering "$B"
 publish e develop
 deploy 2 develop
 says "probably DOWN"
 says "Stop that process, then deploy again."
-kill "$STRAY" 2> /dev/null || true
-wait "$STRAY" 2> /dev/null || true
+stop_by_hand
 
 step "After that the same deploy works"
 deploy 0 develop
 answering "$E"
 link current.jar $JAR_E
 
+step "develop and master at the same commit are two builds"
+publish e_master master
+deploy 0 master
+answering "$E"
+answering_branch master
+link current.jar $JAR_E_MASTER
+link previous.jar $JAR_E
+deploy 0 develop
+answering_branch develop
+link current.jar $JAR_E
+link previous.jar $JAR_E_MASTER
+
+step "A deploy of the previous build that fails leaves that build where it was"
+publish f develop
+deploy 0 develop
+answering "$F"
+deploy 0 --rollback
+answering "$E"
+link current.jar $JAR_E
+link previous.jar $JAR_F
+touch "$T/fail-next-restart"
+deploy 1 develop
+says "$JAR_E is running again"
+answering "$E"
+link current.jar $JAR_E
+link previous.jar $JAR_F
+releases "$JAR_E $JAR_F"
+deploy 0 --rollback
+answering "$F"
+link current.jar $JAR_F
+link previous.jar $JAR_E
+
+step "A deploy that loses its connection puts back the build that ran"
+publish broken develop
+deploy_interrupted HUP 129 develop
+answering "$F"
+link current.jar $JAR_F
+link previous.jar $JAR_E
+releases "$JAR_E $JAR_F"
+recorded "INTERRUPTED"
+
+step "A deploy that is killed outright can still be rolled back"
+deploy_interrupted KILL 137 develop
+link previous.jar $JAR_F
+deploy 0 --rollback
+answering "$F"
+link current.jar $JAR_F
+publish f develop
+
 step "The status"
 deploy 0 --status
-says "Installed: $JAR_E"
+says "Installed: $JAR_F"
 says "Service:   active"
-says "\"commit\":\"$E\""
+says "\"commit\":\"$F\""
 
 step "What deploy.log recorded"
 sed 's/^/    | /' "$APP/deploy.log"

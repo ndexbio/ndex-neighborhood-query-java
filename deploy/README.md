@@ -42,15 +42,31 @@ and is not the commit of the build; the pre-release notes name that commit.
 | The branch is in `ALLOWED_BRANCHES` of this server | Nothing is changed |
 | The jar matches its SHA-256 checksum | Nothing is changed |
 | The jar says CI built it, and from the branch that was asked for | Nothing is changed |
-| After the restart, `/status` reports the commit of the new jar within 30 seconds | The build that ran before is put back and the service restarted |
+| After the restart, the process that systemd started reports the commit and the branch of the new jar on `/status` within 30 seconds | The build that ran before is put back and the service restarted |
+| The script runs to its end | If it is cut short after the switch, by a lost connection, Ctrl-C or an error, it puts the build that ran before back first |
 
 `deploy.sh` ends with `0` when the build is running, `1` when nothing was
 changed or the previous build is running again, and `2` when the service is
 probably down.
 
-If the build that CI published is the one running, `deploy.sh` says so and does
-nothing. You see this when you deploy before the CI run of your merge has
-finished. Wait for the run to end and deploy again.
+If the build that CI published is the one installed and the service is running
+it, `deploy.sh` says so and does nothing. You see this when you deploy before
+the CI run of your merge has finished. Wait for the run to end and deploy again.
+
+A build is a commit of a branch. When `develop` and `master` are at the same
+commit, their jars are still two builds, with two file names, and `/status`
+says which one runs.
+
+**An answer on the port is not enough.** A jar that somebody started by hand
+can hold the port and answer `/status`, with the right commit even. So the
+script compares the `pid` in the answer with the process id systemd has for the
+service, and only an answer from that process counts. For this the unit has to
+start `java` itself, as the example does, not a script that starts it.
+
+**`previous.jar` is set before `current.jar` changes.** If the script is killed
+outright, which it cannot react to, the service may be left on a build that was
+never seen running. `deploy.sh --rollback` then still goes back to the build
+that ran before.
 
 ### What is on the server
 
@@ -59,9 +75,9 @@ finished. Wait for the run to end and deploy again.
     deploy.sh
     deploy.conf       settings of this server, such as the branches it accepts
     deploy.log        one line per deploy: when, who, which build, the outcome
-    current.jar    -> releases/NDExQuery-1.2.0-SNAPSHOT-820a7f7.jar   (runs now)
-    previous.jar   -> releases/NDExQuery-1.2.0-SNAPSHOT-a973459.jar   (ran before)
-    releases/         the last 5 jars, named after their version and commit
+    current.jar    -> releases/NDExQuery-1.2.0-SNAPSHOT-develop-820a7f7.jar   (runs now)
+    previous.jar   -> releases/NDExQuery-1.2.0-SNAPSHOT-develop-a973459.jar   (ran before)
+    releases/         the last 5 jars, named after their version, branch and commit
     logs/             the logs of the service
 ```
 
@@ -138,7 +154,7 @@ top use `ssh -t`.
 `/status` reports the build that is running:
 
 ```json
-{"status":"online","version":"1.2.0-SNAPSHOT","commit":"820a7f7...","branch":"develop","buildTime":"2026-12-23T23:06:32Z"}
+{"status":"online","version":"1.2.0-SNAPSHOT","commit":"820a7f7...","branch":"develop","buildTime":"2026-12-23T23:06:32Z","pid":"48213"}
 ```
 
 The service itself is managed like any systemd service:
@@ -162,6 +178,7 @@ To update `deploy.sh` on a server after it changed here, install it again.
 | `The checksum of the downloaded jar is wrong` | Usually CI is replacing the build at that moment. Try again in a minute |
 | `That build is already running` | Not a failure. CI has not finished the build of your merge |
 | `Port ... is answered by a process that ndex-query.service did not start` | Someone started the jar by hand. Stop that process and deploy again |
+| `Interrupted while switching to ...`, or `INTERRUPTED` in `deploy.log` | The deploy was cut short and put the previous build back. Deploy again |
 | `sudo: a password is required` | The sudoers file is missing, or `systemctl` is not at `/usr/bin/systemctl` |
 | `status=203/EXEC` in `systemctl status` | systemd cannot run the `java` in `ExecStart`. Check the path. With SELinux, run `sudo restorecon -R` on the directory of the JDK |
 
@@ -169,7 +186,8 @@ To update `deploy.sh` on a server after it changed here, install it again.
 
 `deploy/test-deploy.sh <jar>` runs `deploy.sh` against a jar of the service in
 a temporary directory: a first deploy, a second one, a wrong checksum, a build
-that does not start, a rollback and more. It needs Linux. CI runs it on every
+that does not start, a rollback, a jar started by hand that holds the port, a
+deploy that loses its connection and more. It needs Linux. CI runs it on every
 build. On a Mac:
 
 ```Bash

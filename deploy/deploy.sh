@@ -7,8 +7,10 @@
 #   deploy.sh --status     Show what is installed and what is running.
 #
 # A build is installed only if its checksum is right and it says that CI built
-# it from <branch>. After the restart the script waits until /status reports the
-# commit of that build. If it does not, the build that ran before is put back.
+# it from <branch>. After the restart the script waits until the process that
+# systemd started reports that build on /status. If it does not, or if the
+# script is interrupted before it has seen that, the build that ran before is
+# put back.
 #
 # This file lives in the directory the service runs from, next to deploy.conf,
 # which holds the settings of this server. Nothing about a particular server is
@@ -59,9 +61,14 @@ RELEASES=$APP_DIR/releases
 
 # ---------------------------------------------------------------- helpers
 
-log() { printf '%s\n' "$*"; }
+# Output must not end the script: after a lost connection there is nobody to write to,
+# and the build that ran before still has to be put back.
+log() { printf '%s\n' "$*" 2> /dev/null || true; }
 
-die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+die() {
+	printf 'ERROR: %s\n' "$*" >&2 || true
+	exit 1
+}
 
 # Adds a line to deploy.log: when, who, what.
 record() {
@@ -74,14 +81,44 @@ usage() {
 	log "Branches this server accepts: ${ALLOWED_BRANCHES:-none, set ALLOWED_BRANCHES in $CONF}"
 }
 
-# What the running service answers on /status, or nothing if it does not answer.
+# What answers on /status, or nothing if nothing does.
 status_json() {
-	curl --fail --silent --max-time 5 "http://localhost:$PORT/query/v1/status" 2>/dev/null || true
+	curl --fail --silent --max-time 5 "http://localhost:$PORT/query/v1/status" 2> /dev/null || true
 }
 
-# The commit the running service reports, or nothing.
-running_commit() {
-	status_json | sed -n 's/.*"commit"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p'
+# A value from an answer of /status.
+status_field() { # <answer> <name>
+	printf '%s\n' "$1" | sed -n 's/.*"'"$2"'"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p'
+}
+
+# The process id of the service according to systemd, or nothing when it is not running.
+service_pid() {
+	local pid
+	pid=$("$SYSTEMCTL" show -p MainPID "$SERVICE" 2> /dev/null | sed -n 's/^MainPID=//p')
+	if [ -n "$pid" ] && [ "$pid" != 0 ]; then
+		printf '%s\n' "$pid"
+	fi
+}
+
+# Whether an answer of /status comes from the process that systemd started. A jar that
+# somebody started by hand can hold the port and answer in place of the service. An
+# answer without a process id is from a jar that is too old to tell, and is accepted
+# when the service is running.
+from_service() { # <answer>
+	local pid reported
+	pid=$(service_pid)
+	reported=$(status_field "$1" pid)
+	[ -n "$1" ] && [ -n "$pid" ] && { [ -z "$reported" ] || [ "$reported" = "$pid" ]; }
+}
+
+# The build the service runs, as "<commit> <branch>". Nothing when the service is not
+# running or when it is not the service that answers.
+service_build() {
+	local answer
+	answer=$(status_json)
+	if from_service "$answer" && [ -n "$(status_field "$answer" pid)" ]; then
+		printf '%s %s\n' "$(status_field "$answer" commit)" "$(status_field "$answer" branch)"
+	fi
 }
 
 is_commit() { [[ $1 =~ ^[0-9a-f]{40}$ ]]; }
@@ -96,13 +133,13 @@ jar_property() { # <path of the jar> <key>
 	fi
 }
 
-# The commit a jar in releases/ must report once it runs. Nothing for a jar from
-# before the service reported its build.
-commit_of() { # <file name in releases/>
+# The build a jar must report once it runs, as "<commit> <branch>". Nothing for a jar
+# from before the service reported its build.
+build_of() { # <path of the jar>
 	local commit
-	commit=$(jar_property "$RELEASES/$1" commit)
+	commit=$(jar_property "$1" commit)
 	if is_commit "$commit"; then
-		printf '%s\n' "$commit"
+		printf '%s %s\n' "$commit" "$(jar_property "$1" branch)"
 	fi
 }
 
@@ -121,9 +158,10 @@ point() { # <link name> <file name in releases/>
 	mv -T "$APP_DIR/$1.new" "$APP_DIR/$1"
 }
 
-# Restarts the service and waits until it answers on /status with the commit given.
-# Without a commit, any answer from the running service will do.
-restart_and_wait() { # [<commit>]
+# Restarts the service and waits until the process systemd started reports the build
+# given. Without a build, which is the case for a jar from before the service reported
+# one, any answer while the service runs will do.
+restart_and_wait() { # [<build>]
 	local want=${1:-} deadline
 	# show_failure compares the log of the service with the time of this file.
 	touch "$WORK/restarted"
@@ -133,11 +171,9 @@ restart_and_wait() { # [<commit>]
 	deadline=$(($(date +%s) + START_TIMEOUT))
 	while [ "$(date +%s)" -lt "$deadline" ]; do
 		sleep 1
-		# Not active means it is still starting, or it failed and systemd will start it again.
-		"$SYSTEMCTL" is-active --quiet "$SERVICE" || continue
 		if [ -n "$want" ]; then
-			if [ "$(running_commit)" = "$want" ]; then return 0; fi
-		elif [ -n "$(status_json)" ]; then
+			if [ "$(service_build)" = "$want" ]; then return 0; fi
+		elif from_service "$(status_json)"; then
 			return 0
 		fi
 	done
@@ -146,7 +182,7 @@ restart_and_wait() { # [<commit>]
 
 # Shows why the service did not start.
 show_failure() {
-	local latest
+	local latest answer
 	log "--- $SERVICE"
 	"$SYSTEMCTL" status "$SERVICE" --no-pager --lines=15 2>&1 | sed 's/^/    /' || true
 	latest=$(find "$APP_DIR/logs" -maxdepth 1 -type f -printf '%T@ %p\n' 2> /dev/null | sort -rn | sed -n '1s/^[^ ]* //p')
@@ -158,8 +194,9 @@ show_failure() {
 		log "    sudo journalctl -u $SERVICE -n 30   shows what it printed instead."
 	fi
 	log "---"
-	if [ -n "$(status_json)" ] && ! "$SYSTEMCTL" is-active --quiet "$SERVICE"; then
-		log "Port $PORT is answered by a process that $SERVICE did not start: $(status_json)"
+	answer=$(status_json)
+	if [ -n "$answer" ] && ! from_service "$answer"; then
+		log "Port $PORT is answered by a process that $SERVICE did not start: $answer"
 		log "Stop that process, then deploy again."
 	fi
 }
@@ -175,20 +212,116 @@ prune() {
 			continue
 		fi
 		log "Deleting the old build $name"
-		rm -f -- "$RELEASES/$name"
+		rm -f -- "${RELEASES:?}/${name:?}"
 	done < <(find "$RELEASES" -maxdepth 1 -type f -name '*.jar' -printf '%T@ %f\n' | sort -rn | sed 's/^[^ ]* //')
+}
+
+# ---------------------------------------------------------------- switching builds
+
+# The switch that is under way. SWITCHING is the jar that current.jar was pointed at and
+# that has not been seen running yet; it is empty when no switch is under way. The other
+# two are what the links pointed at before. on_exit undoes a switch that is under way
+# when the script ends, whatever ends it.
+SWITCHING=
+BEFORE_CURRENT=
+BEFORE_PREVIOUS=
+# The jar that this run added to releases/, if it added one.
+ADDED=
+
+# Makes a jar in releases/ the build to run, restarts the service and waits for the
+# build. previous.jar is set first, so from the moment current.jar changes --rollback
+# knows what ran before, also when this script does not live to finish.
+switch_to() { # <file name in releases/>
+	local name=$1
+	BEFORE_CURRENT=$(link_target current.jar)
+	BEFORE_PREVIOUS=$(link_target previous.jar)
+	SWITCHING=$name
+	if [ -n "$BEFORE_CURRENT" ] && [ "$BEFORE_CURRENT" != "$name" ]; then
+		point previous.jar "$BEFORE_CURRENT"
+	fi
+	point current.jar "$name"
+	log "Restarting $SERVICE"
+	if restart_and_wait "$(build_of "$RELEASES/$name")"; then
+		SWITCHING=
+		return 0
+	fi
+	return 1
+}
+
+# Undoes the switch that is under way: the links go back to what they were and the
+# service is restarted. <what> says what went wrong, for deploy.log.
+# Returns 0 when the build that ran before runs again, 2 when it does not.
+undo_switch() { # <what>
+	local what=$1 name=$SWITCHING back=$BEFORE_CURRENT
+	SWITCHING=
+	if [ -z "$back" ] || [ "$back" = "$name" ] || [ ! -f "$RELEASES/$back" ]; then
+		record "$what, and there was no other build to go back to"
+		log "There is no other build to go back to."
+		return 2
+	fi
+	log "Going back to $back"
+	point current.jar "$back"
+	if [ -n "$BEFORE_PREVIOUS" ]; then
+		point previous.jar "$BEFORE_PREVIOUS"
+	else
+		rm -f -- "${APP_DIR:?}/previous.jar"
+	fi
+	if restart_and_wait "$(build_of "$RELEASES/$back")"; then
+		# The jar that did not work is deleted if this run brought it and nothing points at
+		# it. A jar that was here before, such as the one previous.jar points at, stays.
+		if [ "$ADDED" = "$name" ] && [ "$(link_target previous.jar)" != "$name" ]; then
+			rm -f -- "${RELEASES:?}/${name:?}"
+		fi
+		record "$what, went back to $back"
+		log "$back is running again. $(status_json)"
+		return 0
+	fi
+	show_failure
+	record "$what, and going back to $back failed too"
+	log "Going back to $back failed too."
+	return 2
+}
+
+# Ends the script after a switch that failed.
+give_up() { # <what failed>
+	local code=0
+	undo_switch "FAILED to $1" || code=$?
+	if [ "$code" -eq 0 ]; then
+		die "Could not $1. The build that ran before is running again."
+	fi
+	printf 'ERROR: Could not %s. The service is probably DOWN.\n' "$1" >&2 || true
+	exit 2
+}
+
+# Runs when the script ends. A switch that is still under way then was cut short: the
+# connection was lost, somebody pressed Ctrl-C, or a command failed. The new build was
+# not seen running, so the build that ran before is put back.
+on_exit() {
+	local code=$?
+	trap '' HUP INT TERM
+	set +e
+	if [ -n "$SWITCHING" ]; then
+		log "Interrupted while switching to $SWITCHING."
+		undo_switch "INTERRUPTED while switching to $SWITCHING"
+	fi
+	rm -rf -- "${WORK:?}"
+	exit "$code"
 }
 
 # ---------------------------------------------------------------- commands
 
 deploy() { # <branch>
-	local branch=$1 allowed=no candidate url expected actual version commit built_from built_at name old
+	local branch=$1 allowed=no candidate url expected actual version commit built_from built_at name
 
 	for candidate in $ALLOWED_BRANCHES; do
 		if [ "$candidate" = "$branch" ]; then allowed=yes; fi
 	done
 	if [ "$allowed" = no ]; then
 		die "This server does not accept builds of '$branch'. It accepts: ${ALLOWED_BRANCHES:-nothing, set ALLOWED_BRANCHES in $CONF}"
+	fi
+	# The branch and the version become part of a file name.
+	if ! [[ $branch =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+		die "The branch name '$branch' cannot be used in a file name. Nothing was changed."
 	fi
 
 	url=$DOWNLOAD_BASE/build-$branch
@@ -212,29 +345,31 @@ deploy() { # <branch>
 	if [ "$built_from" != "$branch" ]; then
 		die "The jar was built from '$built_from', not from '$branch'. Nothing was changed."
 	fi
-	# The version becomes part of a file name.
 	if ! [[ $version =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
 		die "The jar has the unusable version '$version'. Nothing was changed."
 	fi
 	log "It is version $version, commit ${commit:0:7} of $branch, built $built_at"
 
-	if [ "$(running_commit)" = "$commit" ]; then
+	# A build is a commit of a branch: the same commit built from develop and from
+	# master gives two jars, and the service says which of the two it runs.
+	name=NDExQuery-$version-$branch-${commit:0:7}.jar
+
+	# Nothing to do only when this is the jar that is installed and the service itself
+	# reports it. The commit on /status alone does not show that: a jar that was
+	# started by hand reports it too.
+	if [ "$(link_target current.jar)" = "$name" ] && [ "$(service_build)" = "$commit $branch" ]; then
 		log "That build is already running. Nothing to do."
 		return 0
 	fi
 
-	name=NDExQuery-$version-${commit:0:7}.jar
-	old=$(link_target current.jar)
+	if [ ! -e "$RELEASES/$name" ]; then
+		ADDED=$name
+	fi
 	# A rename, so a jar that a running JVM has open is replaced without being written to.
 	mv -f "$WORK/$JAR" "$RELEASES/$name"
-	point current.jar "$name"
 
-	log "Restarting $SERVICE"
-	if restart_and_wait "$commit"; then
-		if [ -n "$old" ] && [ "$old" != "$name" ]; then
-			point previous.jar "$old"
-		fi
-		record "deployed $name from $branch (was ${old:-nothing})"
+	if switch_to "$name"; then
+		record "deployed $name (was ${BEFORE_CURRENT:-nothing})"
 		prune
 		log "Deployed. $(status_json)"
 		return 0
@@ -242,23 +377,7 @@ deploy() { # <branch>
 
 	log "The new build did not come up within $START_TIMEOUT seconds."
 	show_failure
-	if [ -z "$old" ] || [ "$old" = "$name" ] || [ ! -f "$RELEASES/$old" ]; then
-		record "FAILED to deploy $name from $branch, and there was no build to go back to"
-		log "ERROR: There is no previous build to go back to. The service is probably DOWN." >&2
-		exit 2
-	fi
-
-	log "Going back to $old"
-	point current.jar "$old"
-	if restart_and_wait "$(commit_of "$old")"; then
-		rm -f -- "$RELEASES/$name"
-		record "FAILED to deploy $name from $branch, went back to $old"
-		die "The deploy failed. $old is running again. $(status_json)"
-	fi
-	show_failure
-	record "FAILED to deploy $name from $branch, and going back to $old failed too"
-	log "ERROR: The deploy failed and so did going back to $old. The service is probably DOWN." >&2
-	exit 2
+	give_up "deploy $name"
 }
 
 rollback() {
@@ -272,13 +391,9 @@ rollback() {
 		die "The previous build is the one that is installed: $current"
 	fi
 
+	# The two change places, so a second rollback undoes the first.
 	log "Going back from ${current:-nothing} to $previous"
-	point current.jar "$previous"
-	if restart_and_wait "$(commit_of "$previous")"; then
-		# The two change places, so a second rollback undoes the first.
-		if [ -n "$current" ]; then
-			point previous.jar "$current"
-		fi
+	if switch_to "$previous"; then
 		record "rolled back from ${current:-nothing} to $previous"
 		log "Done. $(status_json)"
 		return 0
@@ -286,17 +401,7 @@ rollback() {
 
 	log "$previous did not come up within $START_TIMEOUT seconds."
 	show_failure
-	if [ -n "$current" ] && [ -f "$RELEASES/$current" ]; then
-		log "Returning to $current"
-		point current.jar "$current"
-		if restart_and_wait "$(commit_of "$current")"; then
-			record "FAILED to roll back to $previous, $current is running again"
-			die "The rollback failed. $current is running again."
-		fi
-	fi
-	record "FAILED to roll back to $previous, and the service did not come back"
-	log "ERROR: The rollback failed. The service is probably DOWN." >&2
-	exit 2
+	give_up "roll back to $previous"
 }
 
 show_status() {
@@ -306,6 +411,9 @@ show_status() {
 	log "Previous:  $(link_target previous.jar)"
 	log "Service:   $("$SYSTEMCTL" is-active "$SERVICE" 2> /dev/null || true)"
 	log "Answers:   ${answer:-nothing on port $PORT}"
+	if [ -n "$answer" ] && ! from_service "$answer"; then
+		log "           That answer is NOT from $SERVICE. Another process holds port $PORT."
+	fi
 	log "Accepts:   $ALLOWED_BRANCHES"
 }
 
@@ -345,15 +453,22 @@ fi
 
 mkdir -p "$RELEASES" "$APP_DIR/logs"
 
-# One deploy at a time.
+# One deploy at a time. It waits a little, for a deploy that is just ending.
 exec 9> "$APP_DIR/.deploy.lock"
-flock -n 9 || die "Another deploy is running on this server."
+flock -w 10 9 || die "Another deploy is running on this server."
 
 # What an interrupted run left behind.
-rm -rf "$RELEASES"/.incoming.*
+rm -rf -- "${RELEASES:?}"/.incoming.*
 # On the same file system as releases/, so that the jar can be moved into place in one step.
 WORK=$(mktemp -d "$RELEASES/.incoming.XXXXXX")
-trap 'rm -rf "$WORK"' EXIT
+
+# A signal ends the script through on_exit, which puts back the build that ran before
+# when a switch is under way. A closed pipe must not end it before that.
+trap on_exit EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap '' PIPE
 
 case $1 in
 	--rollback) rollback ;;

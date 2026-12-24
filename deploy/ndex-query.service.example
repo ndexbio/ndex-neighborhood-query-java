@@ -13,6 +13,8 @@ WorkingDirectory=/path/to/the/service
 ExecStartPre=/bin/mkdir -p /path/to/the/service/logs
 # current.jar is a link that deploy.sh points at the build to run. Options of
 # the JVM and of the service, such as -Xmx... or -Dndex.queryport=..., go before -jar.
+# Start java here, not a script that starts it: deploy.sh compares the process id
+# systemd has for the service with the one the service reports on /status.
 ExecStart=/path/to/jdk/bin/java -jar /path/to/the/service/current.jar
 # A JVM that systemd stops ends with 143. That is not a failure.
 SuccessExitStatus=143

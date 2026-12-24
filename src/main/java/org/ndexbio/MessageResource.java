@@ -85,13 +85,16 @@ public class MessageResource {
   @Produces("application/json")
   public Map<String,String> printMessage() {
      // The build is reported so that a deployment can check that the jar it installed is the
-     // one answering. An older process still holding the port would report a different commit.
+     // one answering.
      Map<String,String> result = new LinkedHashMap<>();
      result.put("status", "online");
      result.put("version", BuildInfo.VERSION);
      result.put("commit", BuildInfo.COMMIT);
      result.put("branch", BuildInfo.BRANCH);
      result.put("buildTime", BuildInfo.TIME);
+     // The process id tells the process that systemd started from one that was started by
+     // hand and holds the port in its place.
+     result.put("pid", String.valueOf(ProcessHandle.current().pid()));
      return result;
   }
   

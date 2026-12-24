@@ -26,7 +26,7 @@ recorded by running the service against the test network in
 Returns `200` with the build that is running:
 
 ```json
-{"status":"online","version":"1.2.0-SNAPSHOT","commit":"820a7f7c0d1e4b5a9f3e2d1c0b9a8f7e6d5c4b3a","branch":"develop","buildTime":"2026-12-23T23:06:32Z"}
+{"status":"online","version":"1.2.0-SNAPSHOT","commit":"820a7f7c0d1e4b5a9f3e2d1c0b9a8f7e6d5c4b3a","branch":"develop","buildTime":"2026-12-23T23:06:32Z","pid":"48213"}
 ```
 
 | Field | Value |
@@ -36,9 +36,11 @@ Returns `200` with the build that is running:
 | `commit` | The commit the jar was built from. `unknown` for a jar that CI did not build |
 | `branch` | The branch CI built it from, or `unknown` |
 | `buildTime` | When the jar was built, in UTC |
+| `pid` | The process id of the service |
 
-`deploy/deploy.sh` uses `commit` to check that the build it installed is the one
-answering.
+`deploy/deploy.sh` uses `commit` and `branch` to check that the build it
+installed is the one answering, and `pid` to check that the answer comes from
+the process systemd started.
 
 ## POST /network/{networkId}/query
 
