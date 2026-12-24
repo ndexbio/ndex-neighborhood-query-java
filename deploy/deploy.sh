@@ -111,14 +111,23 @@ from_service() { # <answer>
 	[ -n "$1" ] && [ -n "$pid" ] && { [ -z "$reported" ] || [ "$reported" = "$pid" ]; }
 }
 
-# The build the service runs, as "<commit> <branch>". Nothing when the service is not
-# running or when it is not the service that answers.
+# The build the service runs, as "<commit> <branch> <build time>". Nothing when the
+# service is not running or when it is not the service that answers.
 service_build() {
 	local answer
 	answer=$(status_json)
 	if from_service "$answer" && [ -n "$(status_field "$answer" pid)" ]; then
-		printf '%s %s\n' "$(status_field "$answer" commit)" "$(status_field "$answer" branch)"
+		printf '%s %s %s\n' "$(status_field "$answer" commit)" "$(status_field "$answer" branch)" "$(status_field "$answer" buildTime)"
 	fi
+}
+
+# Whether this server takes builds of a branch.
+accepts() { # <branch>
+	local candidate
+	for candidate in $ALLOWED_BRANCHES; do
+		if [ "$candidate" = "$1" ]; then return 0; fi
+	done
+	return 1
 }
 
 is_commit() { [[ $1 =~ ^[0-9a-f]{40}$ ]]; }
@@ -133,13 +142,14 @@ jar_property() { # <path of the jar> <key>
 	fi
 }
 
-# The build a jar must report once it runs, as "<commit> <branch>". Nothing for a jar
-# from before the service reported its build.
+# The build a jar must report once it runs, as "<commit> <branch> <build time>". The
+# time tells two jars of one commit apart, which is what CI makes when a run is started
+# again. Nothing for a jar from before the service reported its build.
 build_of() { # <path of the jar>
 	local commit
 	commit=$(jar_property "$1" commit)
 	if is_commit "$commit"; then
-		printf '%s %s\n' "$commit" "$(jar_property "$1" branch)"
+		printf '%s %s %s\n' "$commit" "$(jar_property "$1" branch)" "$(jar_property "$1" time)"
 	fi
 }
 
@@ -153,16 +163,26 @@ link_target() { # <link name>
 
 # Points a link at a jar in releases/. The link is replaced in one step, so there is
 # never a moment without a jar behind it.
+#
+# The callers check what this returns. "set -e" does not do it for them: bash turns it
+# off inside every function that is called as a condition, as switch_to is.
 point() { # <link name> <file name in releases/>
-	ln -sfn "releases/$2" "$APP_DIR/$1.new"
-	mv -T "$APP_DIR/$1.new" "$APP_DIR/$1"
+	ln -sfn "releases/$2" "$APP_DIR/$1.new" && mv -T "$APP_DIR/$1.new" "$APP_DIR/$1"
 }
 
+# How many checks in a row the same process of the service must be there before a jar
+# that cannot say which process answers is taken to be running.
+STEADY_CHECKS=4
+
 # Restarts the service and waits until the process systemd started reports the build
-# given. Without a build, which is the case for a jar from before the service reported
-# one, any answer while the service runs will do.
+# given.
+#
+# A jar from before the service reported its build is waited for without a build. It
+# cannot say which process answers, so it counts when the same process of the service
+# is there on $STEADY_CHECKS checks in a row while something answers. A service that
+# cannot get the port, because another process holds it, ends long before that.
 restart_and_wait() { # [<build>]
-	local want=${1:-} deadline
+	local want=${1:-} deadline pid seen="" steady=0
 	# show_failure compares the log of the service with the time of this file.
 	touch "$WORK/restarted"
 	# 9>&- keeps the lock of this deploy from being inherited by whatever gets started.
@@ -173,8 +193,15 @@ restart_and_wait() { # [<build>]
 		sleep 1
 		if [ -n "$want" ]; then
 			if [ "$(service_build)" = "$want" ]; then return 0; fi
-		elif from_service "$(status_json)"; then
-			return 0
+			continue
+		fi
+		pid=$(service_pid)
+		if [ -n "$pid" ] && [ "$pid" = "$seen" ] && from_service "$(status_json)"; then
+			steady=$((steady + 1))
+			if [ "$steady" -ge $((STEADY_CHECKS - 1)) ]; then return 0; fi
+		else
+			seen=$pid
+			steady=0
 		fi
 	done
 	return 1
@@ -228,18 +255,45 @@ BEFORE_PREVIOUS=
 # The jar that this run added to releases/, if it added one.
 ADDED=
 
+# Points previous.jar at what it pointed at before the switch.
+restore_previous() {
+	if [ -n "$BEFORE_PREVIOUS" ]; then
+		point previous.jar "$BEFORE_PREVIOUS"
+	else
+		rm -f -- "${APP_DIR:?}/previous.jar"
+	fi
+}
+
+# Deletes the jar that this run added to releases/, unless a link points at it. A jar
+# that was here before is never deleted for a deploy that failed.
+discard_added() {
+	if [ -n "$ADDED" ] && [ "$(link_target current.jar)" != "$ADDED" ] && [ "$(link_target previous.jar)" != "$ADDED" ]; then
+		rm -f -- "${RELEASES:?}/${ADDED:?}"
+	fi
+}
+
 # Makes a jar in releases/ the build to run, restarts the service and waits for the
 # build. previous.jar is set first, so from the moment current.jar changes --rollback
 # knows what ran before, also when this script does not live to finish.
+#
+# Returns 0 when the build runs.
+# Returns 1 when it did not come up. The switch is still under way then, and
+#   undo_switch puts back what ran before.
+# Returns 3 when a link could not be changed. Then the links are as they were and the
+#   service was not restarted.
 switch_to() { # <file name in releases/>
 	local name=$1
 	BEFORE_CURRENT=$(link_target current.jar)
 	BEFORE_PREVIOUS=$(link_target previous.jar)
-	SWITCHING=$name
-	if [ -n "$BEFORE_CURRENT" ] && [ "$BEFORE_CURRENT" != "$name" ]; then
-		point previous.jar "$BEFORE_CURRENT"
+	if [ -n "$BEFORE_CURRENT" ] && [ "$BEFORE_CURRENT" != "$name" ] && [ -f "$RELEASES/$BEFORE_CURRENT" ]; then
+		point previous.jar "$BEFORE_CURRENT" || return 3
 	fi
-	point current.jar "$name"
+	SWITCHING=$name
+	if ! point current.jar "$name"; then
+		SWITCHING=
+		restore_previous || log "WARNING: previous.jar could not be put back. It points at $(link_target previous.jar)."
+		return 3
+	fi
 	log "Restarting $SERVICE"
 	if restart_and_wait "$(build_of "$RELEASES/$name")"; then
 		SWITCHING=
@@ -252,26 +306,30 @@ switch_to() { # <file name in releases/>
 # service is restarted. <what> says what went wrong, for deploy.log.
 # Returns 0 when the build that ran before runs again, 2 when it does not.
 undo_switch() { # <what>
-	local what=$1 name=$SWITCHING back=$BEFORE_CURRENT
+	# From here on nothing interrupts the script. A deploy that was cut short relies on
+	# this, and so does one that failed: a signal that arrives now would otherwise end
+	# the script between the links and the restart, with the service down.
+	trap '' HUP INT TERM
+	local what=$1 name=$SWITCHING back=$BEFORE_CURRENT previous
 	SWITCHING=
 	if [ -z "$back" ] || [ "$back" = "$name" ] || [ ! -f "$RELEASES/$back" ]; then
 		record "$what, and there was no other build to go back to"
 		log "There is no other build to go back to."
+		previous=$(link_target previous.jar)
+		if [ -n "$previous" ] && [ "$previous" != "$name" ] && [ -f "$RELEASES/$previous" ]; then
+			log "$0 --rollback goes back to $previous."
+		fi
 		return 2
 	fi
 	log "Going back to $back"
-	point current.jar "$back"
-	if [ -n "$BEFORE_PREVIOUS" ]; then
-		point previous.jar "$BEFORE_PREVIOUS"
-	else
-		rm -f -- "${APP_DIR:?}/previous.jar"
+	if ! point current.jar "$back"; then
+		record "$what, and current.jar could not be pointed back at $back"
+		log "current.jar could not be pointed back at $back. It points at $(link_target current.jar)."
+		return 2
 	fi
+	restore_previous || log "WARNING: previous.jar could not be put back. It points at $(link_target previous.jar)."
 	if restart_and_wait "$(build_of "$RELEASES/$back")"; then
-		# The jar that did not work is deleted if this run brought it and nothing points at
-		# it. A jar that was here before, such as the one previous.jar points at, stays.
-		if [ "$ADDED" = "$name" ] && [ "$(link_target previous.jar)" != "$name" ]; then
-			rm -f -- "${RELEASES:?}/${name:?}"
-		fi
+		discard_added
 		record "$what, went back to $back"
 		log "$back is running again. $(status_json)"
 		return 0
@@ -282,14 +340,21 @@ undo_switch() { # <what>
 	return 2
 }
 
-# Ends the script after a switch that failed.
-give_up() { # <what failed>
+# Ends the script after a switch that did not work. <code> is what switch_to returned.
+give_up() { # <code> <what failed>
 	local code=0
-	undo_switch "FAILED to $1" || code=$?
-	if [ "$code" -eq 0 ]; then
-		die "Could not $1. The build that ran before is running again."
+	if [ "$1" -eq 3 ]; then
+		discard_added
+		record "FAILED to $2: a link in $APP_DIR could not be changed. Nothing was changed"
+		die "Could not $2: a link in $APP_DIR could not be changed. Nothing was changed, and the service was not restarted."
 	fi
-	printf 'ERROR: Could not %s. The service is probably DOWN.\n' "$1" >&2 || true
+	log "It did not come up within $START_TIMEOUT seconds."
+	show_failure
+	undo_switch "FAILED to $2" || code=$?
+	if [ "$code" -eq 0 ]; then
+		die "Could not $2. The build that ran before is running again."
+	fi
+	printf 'ERROR: Could not %s. The service is probably DOWN.\n' "$2" >&2 || true
 	exit 2
 }
 
@@ -311,12 +376,9 @@ on_exit() {
 # ---------------------------------------------------------------- commands
 
 deploy() { # <branch>
-	local branch=$1 allowed=no candidate url expected actual version commit built_from built_at name
+	local branch=$1 url expected actual version commit built_from built_at name code=0
 
-	for candidate in $ALLOWED_BRANCHES; do
-		if [ "$candidate" = "$branch" ]; then allowed=yes; fi
-	done
-	if [ "$allowed" = no ]; then
+	if ! accepts "$branch"; then
 		die "This server does not accept builds of '$branch'. It accepts: ${ALLOWED_BRANCHES:-nothing, set ALLOWED_BRANCHES in $CONF}"
 	fi
 	# The branch and the version become part of a file name.
@@ -348,40 +410,48 @@ deploy() { # <branch>
 	if ! [[ $version =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
 		die "The jar has the unusable version '$version'. Nothing was changed."
 	fi
+	if [ -z "$built_at" ]; then
+		die "The jar does not say when it was built. Nothing was changed."
+	fi
 	log "It is version $version, commit ${commit:0:7} of $branch, built $built_at"
 
-	# A build is a commit of a branch: the same commit built from develop and from
-	# master gives two jars, and the service says which of the two it runs.
-	name=NDExQuery-$version-$branch-${commit:0:7}.jar
+	# The name has all that tells one jar from another. The same commit built from develop
+	# and from master gives two jars. So does a commit that CI builds a second time, and
+	# the start of the checksum keeps those two apart.
+	name=NDExQuery-$version-$branch-${commit:0:7}-${actual:0:8}.jar
 
 	# Nothing to do only when this is the jar that is installed and the service itself
 	# reports it. The commit on /status alone does not show that: a jar that was
 	# started by hand reports it too.
-	if [ "$(link_target current.jar)" = "$name" ] && [ "$(service_build)" = "$commit $branch" ]; then
+	if [ "$(link_target current.jar)" = "$name" ] && [ "$(service_build)" = "$commit $branch $built_at" ]; then
 		log "That build is already running. Nothing to do."
 		return 0
 	fi
 
-	if [ ! -e "$RELEASES/$name" ]; then
+	# A jar in releases/ is never written over: previous.jar may point at it, and it may
+	# be the only way back.
+	if [ -e "$RELEASES/$name" ]; then
+		if [ "$(sha256sum "$RELEASES/$name" | sed 's/[[:space:]].*//')" != "$actual" ]; then
+			die "releases/$name is here already and is not the jar that was downloaded. Nothing was changed."
+		fi
+		# Its time becomes that of this deploy, which is what prune goes by.
+		touch "$RELEASES/$name"
+	else
+		mv "$WORK/$JAR" "$RELEASES/$name"
 		ADDED=$name
 	fi
-	# A rename, so a jar that a running JVM has open is replaced without being written to.
-	mv -f "$WORK/$JAR" "$RELEASES/$name"
 
-	if switch_to "$name"; then
-		record "deployed $name (was ${BEFORE_CURRENT:-nothing})"
-		prune
-		log "Deployed. $(status_json)"
-		return 0
+	switch_to "$name" || code=$?
+	if [ "$code" -ne 0 ]; then
+		give_up "$code" "deploy $name"
 	fi
-
-	log "The new build did not come up within $START_TIMEOUT seconds."
-	show_failure
-	give_up "deploy $name"
+	record "deployed $name (was ${BEFORE_CURRENT:-nothing})"
+	prune
+	log "Deployed. $(status_json)"
 }
 
 rollback() {
-	local current previous
+	local current previous built_from code=0
 	current=$(link_target current.jar)
 	previous=$(link_target previous.jar)
 	if [ -z "$previous" ] || [ ! -f "$RELEASES/$previous" ]; then
@@ -391,17 +461,25 @@ rollback() {
 		die "The previous build is the one that is installed: $current"
 	fi
 
-	# The two change places, so a second rollback undoes the first.
-	log "Going back from ${current:-nothing} to $previous"
-	if switch_to "$previous"; then
-		record "rolled back from ${current:-nothing} to $previous"
-		log "Done. $(status_json)"
-		return 0
+	# A rollback starts a build like a deploy does, so the same rule holds: only a build
+	# of a branch this server accepts. The settings may have changed since that build was
+	# deployed. A jar that CI did not build, which is the one a server had before its
+	# first deploy, has no branch and is not held to this.
+	if is_commit "$(jar_property "$RELEASES/$previous" commit)"; then
+		built_from=$(jar_property "$RELEASES/$previous" branch)
+		if ! accepts "$built_from"; then
+			die "The previous build, $previous, is a build of '$built_from', which this server does not accept. It accepts: ${ALLOWED_BRANCHES:-nothing}. Nothing was changed."
+		fi
 	fi
 
-	log "$previous did not come up within $START_TIMEOUT seconds."
-	show_failure
-	give_up "roll back to $previous"
+	# The two change places, so a second rollback undoes the first.
+	log "Going back from ${current:-nothing} to $previous"
+	switch_to "$previous" || code=$?
+	if [ "$code" -ne 0 ]; then
+		give_up "$code" "roll back to $previous"
+	fi
+	record "rolled back from ${current:-nothing} to $previous"
+	log "Done. $(status_json)"
 }
 
 show_status() {
