@@ -23,11 +23,24 @@ recorded by running the service against the test network in
 
 ## GET /status
 
-Returns `200` with:
+Returns `200` with the build that is running:
 
 ```json
-{"status":"online"}
+{"status":"online","version":"1.2.0-SNAPSHOT","commit":"820a7f7c0d1e4b5a9f3e2d1c0b9a8f7e6d5c4b3a","branch":"develop","buildTime":"2026-12-23T23:06:32Z","pid":"48213"}
 ```
+
+| Field | Value |
+|---|---|
+| `status` | Always `online` |
+| `version` | The version in `pom.xml` |
+| `commit` | The commit the jar was built from. `unknown` for a jar that CI did not build |
+| `branch` | The branch CI built it from, or `unknown` |
+| `buildTime` | When the jar was built, in UTC |
+| `pid` | The process id of the service |
+
+A deployment can use `commit`, `branch` and `buildTime` to check that the build
+it installed is the one answering, and `pid` to check that the answer comes from
+the process it started and not from another one that holds the port.
 
 ## POST /network/{networkId}/query
 

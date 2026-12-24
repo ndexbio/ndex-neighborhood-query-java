@@ -71,11 +71,15 @@ mkdir logs
 java -jar target/NDExQuery-<VERSION>.jar
 ```
 
-The service listens on port 8284. Check that it is up with:
+The service listens on port 8284. Check that it is up, and which build it is,
+with:
 
 ```Bash
 curl http://localhost:8284/query/v1/status
 ```
+
+If the service cannot start, for example because the port is in use, it ends
+with exit code 1.
 
 Console output is written to `logs/queries_<date>.log` in the directory the
 service is started from. The service does not start if the `logs` directory is
@@ -98,6 +102,23 @@ java -Dndex.queryport=9000 -Dndex.fileRepoPrefix=/data/ndex/ -jar target/NDExQue
 The NDEx REST server finds this service through its `NeighborhoodQueryURL`
 property, for example
 `NeighborhoodQueryURL=http://localhost:8284/query/v1/network/`.
+
+### Deployment
+
+GitHub Actions publishes the jar of every push to `develop` and `master`, once
+the tests have passed. Each branch has one pre-release on GitHub, `build-develop`
+or `build-master`, with `NDExQuery.jar` and `NDExQuery.jar.sha256`. A new build
+replaces the files, so there is one jar per branch.
+
+A deployment can rely on this:
+
+- `GET /status` reports the build that is running and the process id of the
+  service. See the [API reference](docs/api.md#get-status).
+- The jar says what it was built from, in `org/ndexbio/build.properties`.
+- The service ends with exit code 1 when it cannot start.
+
+The tooling that installs a build on the NDEx servers is not in this
+repository.
 
 ### Example query
 
@@ -133,7 +154,8 @@ test networks in `src/test/resources` and replaces Solr with a fake.
 
 Pull requests are built and tested by GitHub Actions
 (`.github/workflows/ci.yml`), which runs `mvn verify`. The same build runs
-after every merge into `develop` or `master`.
+after every merge into `develop` or `master`, and its jar is published for
+[deployment](#deployment).
 
 Development happens on the `develop` branch; open pull requests against it.
 

@@ -30,5 +30,82 @@ jobs:
           java-version: '17'
           cache: maven
 
+      # The commit and the branch go into the jar, which reports them on /status.
       - name: Build and test
-        run: mvn --batch-mode --no-transfer-progress verify
+        run: >
+          mvn --batch-mode --no-transfer-progress verify
+          "-Dbuild.commit=$GITHUB_SHA" "-Dbuild.branch=$GITHUB_REF_NAME"
+
+      # The publish job gets the jar that was tested here, not one it builds again.
+      - name: Collect the jar
+        if: github.event_name == 'push'
+        run: |
+          mkdir dist
+          cp target/NDExQuery-*.jar dist/NDExQuery.jar
+          cd dist
+          sha256sum NDExQuery.jar > NDExQuery.jar.sha256
+
+      - name: Hand the jar to the publish job
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v7
+        with:
+          name: jar
+          path: dist/
+          if-no-files-found: error
+          # A jar is compressed already.
+          compression-level: 0
+          # Only the publish job of this run needs it. GitHub deletes it after a day.
+          retention-days: 1
+
+  # Publishes the jar of a push to develop or master as the build of that branch,
+  # which is what gets installed on a server. Each branch has one pre-release,
+  # build-<branch>, and the jar in it is replaced, so there is one jar per branch.
+  publish:
+    name: Publish the jar
+    if: github.event_name == 'push'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      # To create the pre-release and replace its files.
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BRANCH: ${{ github.ref_name }}
+      TAG: build-${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: jar
+
+      - name: Replace the build of this branch
+        run: |
+          sha256sum --check NDExQuery.jar.sha256
+
+          # A run that is started again later must not put an old build over a newer one.
+          tip=$(gh api "repos/$GH_REPO/commits/$BRANCH" --jq .sha)
+          if [ "$tip" != "$GITHUB_SHA" ]; then
+            echo "::notice::Not published: $BRANCH is at $tip now, and this is the build of $GITHUB_SHA."
+            exit 0
+          fi
+
+          cat > notes.md <<EOF
+          The latest build of \`$BRANCH\` that passed CI. Every push to \`$BRANCH\` replaces it.
+
+          - Commit: $GITHUB_SHA
+          - Built by: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+          - Published: $(date -u +%Y-%m-%dT%H:%M:%SZ)
+
+          The tag \`$TAG\` only holds this pre-release. It does not move, so it is not
+          the commit of the build.
+          EOF
+
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --prerelease --latest=false --target "$GITHUB_SHA" \
+              --title "Build of $BRANCH" --notes-file notes.md
+          fi
+          # The checksum goes last. A server that downloads in between gets a jar that
+          # does not match its checksum, and must not install it.
+          gh release upload "$TAG" NDExQuery.jar --clobber
+          gh release upload "$TAG" NDExQuery.jar.sha256 --clobber
+          gh release edit "$TAG" --prerelease --title "Build of $BRANCH" --notes-file notes.md

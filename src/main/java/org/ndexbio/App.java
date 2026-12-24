@@ -27,6 +27,8 @@ public class App
 
 	  public static void main( String[] args ) throws Exception
 	  {
+	    // run() sends System.err to the log file, so keep the console to report a failed start on.
+	    final PrintStream console = System.err;
 	    try
 	    {
 	      run();
@@ -34,6 +36,13 @@ public class App
 	    catch (Throwable t)
 	    {
 	      t.printStackTrace();
+	      if (System.err != console) {
+	        console.println("The query service failed to start: " + t);
+	        console.println("The stack trace is in the logs directory.");
+	      }
+	      // Without this the process ends with exit code 0, or does not end at all if a thread
+	      // is still running, and whatever started the service cannot tell that it is not up.
+	      System.exit(1);
 	    }
 	  }
 	  
