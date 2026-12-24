@@ -1,0 +1,22 @@
+[
+{"numberVerification":[{"longNumber":281474976710655}]},
+{"metaData":[
+ {"consistencyGroup":1,"name":"cartesianLayout","version":"1.0"},
+ {"consistencyGroup":1,"name":"cyTableColumn","version":"1.0"},
+ {"consistencyGroup":1,"name":"cyVisualProperties","version":"1.0"},
+ {"consistencyGroup":1,"name":"edgeAttributes","version":"1.0"},
+ {"consistencyGroup":1,"name":"edges","version":"1.0"},
+ {"consistencyGroup":1,"name":"networkAttributes","version":"1.0"},
+ {"name":"nodeAttributes","version":"1.0"},
+ {"consistencyGroup":1,"name":"nodes","version":"1.0"}
+]},
+{"edges":[
+ {"@id":179,"i":"interacts with","s":163,"t":165}
+]},
+{"nodes":[
+ {"@id":157,"n":"B"},
+ {"@id":163,"n":"C"},
+ {"@id":165,"n":"A"}
+]},
+{"status":[{"error":"EdgeLimitExceeded","success":false}]}
+]

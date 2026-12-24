@@ -1,0 +1,28 @@
+[
+{"CXVersion":"2.0","hasFragments":true},
+{"metaData":[
+ {"name":"attributeDeclarations"},
+ {"name":"edges"},
+ {"name":"networkAttributes"},
+ {"name":"nodes"}
+]},
+{"attributeDeclarations":[
+ {"edges":{"interaction":{"a":"i","d":"string"},"name":{"d":"string"}},"networkAttributes":{"EdgeLimitExceeded":{"d":"boolean"},"name":{"d":"string"},"prov:wasDerivedFrom":{"d":"string"},"prov:wasGeneratedBy":{"d":"string"}},"nodes":{"name":{"a":"n","d":"string"},"querynode":{"d":"boolean","v":false}}}
+]},
+{"edges":[
+ {"id":107,"s":4,"t":5,"v":{"i":"interacts with","name":"S (interacts with) T"}},
+ {"id":108,"s":5,"t":6,"v":{"i":"interacts with","name":"T (interacts with) U"}},
+ {"id":112,"s":4,"t":7,"v":{"i":"interacts with","name":"S (interacts with) V"}},
+ {"id":113,"s":5,"t":7,"v":{"i":"interacts with","name":"T (interacts with) V"}}
+]},
+{"networkAttributes":[
+ {"name":"Neighborhood query on network - TraversalCases","prov:wasDerivedFrom":"2f3cc7a5-748c-43b3-86f0-1935f95a1d22","prov:wasGeneratedBy":"NDEx Neighborhood Query/v1.1 (Depth=2; Query terms=\"U\")"}
+]},
+{"nodes":[
+ {"id":4,"v":{"n":"S"}},
+ {"id":5,"v":{"n":"T"}},
+ {"id":6,"v":{"n":"U","querynode":true}},
+ {"id":7,"v":{"n":"V"}}
+]},
+{"status":[{"success":true}]}
+]

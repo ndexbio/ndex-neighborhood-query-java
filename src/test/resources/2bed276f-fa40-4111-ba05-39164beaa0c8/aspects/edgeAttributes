@@ -1,0 +1,1 @@
+[{"po":11,"n":"weight","v":"0.8","d":"double"},{"po":11,"n":"evidence_count","v":"2","d":"integer"},{"po":12,"n":"weight","v":"0.3","d":"double"},{"po":13,"n":"weight","v":"1.0","d":"double"},{"po":13,"n":"directed","v":"false","d":"boolean"},{"po":14,"n":"weight","v":"0.25","d":"double"},{"po":14,"n":"sources","v":["s1","s2"],"d":"list_of_string"}]

@@ -1,0 +1,1 @@
+[{"default":{"network":{"NETWORK_BACKGROUND_COLOR":"#FFFFFF"},"node":{"NODE_BACKGROUND_COLOR":"#89D0F5","NODE_SHAPE":"ellipse"},"edge":{"EDGE_WIDTH":2.0}},"nodeMapping":{"NODE_LABEL":{"type":"PASSTHROUGH","definition":{"attribute":"name","type":"string"}}},"edgeMapping":{}}]

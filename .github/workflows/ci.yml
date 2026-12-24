@@ -1,0 +1,126 @@
+name: CI
+
+on:
+  pull_request:
+  # Also test the result of a merge. A pull request is tested against its base as
+  # the base was at that time, so two pull requests that each pass can still break
+  # the branch together.
+  push:
+    branches: [develop, master]
+  # Run by hand on develop or master, it also publishes the jar of that branch,
+  # which is what gets installed on a server. A merge does not publish anything.
+  #   GitHub: Actions, CI, Run workflow, and choose the branch
+  #   or:     gh workflow run ci.yml --ref develop
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Whether this run publishes its jar: when it was started by hand on develop or master.
+  PUBLISH: ${{ github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/master') }}
+
+concurrency:
+  # The runs that were started by hand have a group of their own. In one group with
+  # the others, a run that waits for its turn is dropped when a merge comes in, and
+  # somebody who asked for a build would not get one.
+  group: ${{ github.event_name == 'workflow_dispatch' && 'publish' || 'ci' }}-${{ github.ref }}
+  # A newer commit on a pull request replaces the run of the older one. Runs on
+  # develop and master are never cancelled, so every merge gets its own result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: mvn verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      # The commit and the branch go into the jar, which reports them on /status.
+      - name: Build and test
+        run: >
+          mvn --batch-mode --no-transfer-progress verify
+          "-Dbuild.commit=$GITHUB_SHA" "-Dbuild.branch=$GITHUB_REF_NAME"
+
+      # The publish job gets the jar that was tested here, not one it builds again.
+      - name: Collect the jar
+        if: env.PUBLISH == 'true'
+        run: |
+          mkdir dist
+          cp target/NDExQuery-*.jar dist/NDExQuery.jar
+          cd dist
+          sha256sum NDExQuery.jar > NDExQuery.jar.sha256
+
+      - name: Hand the jar to the publish job
+        if: env.PUBLISH == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: jar
+          path: dist/
+          if-no-files-found: error
+          # A jar is compressed already.
+          compression-level: 0
+          # Only the publish job of this run needs it. GitHub deletes it after a day.
+          retention-days: 1
+
+  # Publishes the jar as the build of the branch, which is what gets installed on a
+  # server. It runs only when the workflow was started by hand on develop or master.
+  # Each branch has one pre-release, build-<branch>, and the jar in it is replaced, so
+  # there is one jar per branch.
+  publish:
+    name: Publish the jar
+    # The same condition as PUBLISH above. The env context cannot be used here.
+    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/master')
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      # To create the pre-release and replace its files.
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BRANCH: ${{ github.ref_name }}
+      TAG: build-${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: jar
+
+      - name: Replace the build of this branch
+        run: |
+          sha256sum --check NDExQuery.jar.sha256
+
+          # What is published is the commit the run was started on, and somebody asked
+          # for that. The branch may have moved on while it was built and tested.
+          tip=$(gh api "repos/$GH_REPO/commits/$BRANCH" --jq .sha)
+          if [ "$tip" != "$GITHUB_SHA" ]; then
+            echo "::notice::$BRANCH is at $tip now. This is the build of $GITHUB_SHA, the commit the run was started on."
+          fi
+
+          cat > notes.md <<EOF
+          The build of \`$BRANCH\` that was published last. It is replaced when the CI workflow is run by hand on \`$BRANCH\` again.
+
+          - Commit: $GITHUB_SHA
+          - Built by: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+          - Published: $(date -u +%Y-%m-%dT%H:%M:%SZ)
+
+          The tag \`$TAG\` only holds this pre-release. It does not move, so it is not
+          the commit of the build.
+          EOF
+
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --prerelease --latest=false --target "$GITHUB_SHA" \
+              --title "Build of $BRANCH" --notes-file notes.md
+          fi
+          # The checksum goes last. A server that downloads in between gets a jar that
+          # does not match its checksum, and must not install it.
+          gh release upload "$TAG" NDExQuery.jar --clobber
+          gh release upload "$TAG" NDExQuery.jar.sha256 --clobber
+          gh release edit "$TAG" --prerelease --title "Build of $BRANCH" --notes-file notes.md
+          echo "Published \`$TAG\`: commit \`$GITHUB_SHA\` of \`$BRANCH\`." >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,44 @@
+[
+{"CXVersion":"2.0","hasFragments":true},
+{"metaData":[
+ {"name":"attributeDeclarations"},
+ {"name":"edges"},
+ {"name":"networkAttributes"},
+ {"name":"nodes"}
+]},
+{"attributeDeclarations":[
+ {"edges":{"interaction":{"a":"i","d":"string"},"name":{"d":"string"}},"networkAttributes":{"EdgeLimitExceeded":{"d":"boolean"},"name":{"d":"string"},"prov:wasDerivedFrom":{"d":"string"},"prov:wasGeneratedBy":{"d":"string"}},"nodes":{"name":{"a":"n","d":"string"},"querynode":{"d":"boolean","v":false}}}
+]},
+{"edges":[
+ {"id":101,"s":1,"t":2,"v":{"i":"interacts with","name":"Q1 (interacts with) Q2"}},
+ {"id":102,"s":2,"t":1,"v":{"i":"interacts with","name":"Q2 (interacts with) Q1"}},
+ {"id":103,"s":1,"t":3,"v":{"i":"interacts with","name":"Q1 (interacts with) L"}},
+ {"id":104,"s":3,"t":2,"v":{"i":"interacts with","name":"L (interacts with) Q2"}},
+ {"id":105,"s":1,"t":4,"v":{"i":"interacts with","name":"Q1 (interacts with) S"}},
+ {"id":106,"s":4,"t":1,"v":{"i":"interacts with","name":"S (interacts with) Q1"}},
+ {"id":109,"s":1,"t":1,"v":{"i":"interacts with","name":"Q1 (interacts with) Q1"}},
+ {"id":110,"s":3,"t":3,"v":{"i":"interacts with","name":"L (interacts with) L"}},
+ {"id":111,"s":11,"t":12,"v":{"i":"interacts with","name":"X (interacts with) Y"}},
+ {"id":114,"s":1,"t":8,"v":{"i":"interacts with","name":"Q1 (interacts with) M"}},
+ {"id":115,"s":8,"t":1,"v":{"i":"interacts with","name":"M (interacts with) Q1"}},
+ {"id":116,"s":2,"t":8,"v":{"i":"interacts with","name":"Q2 (interacts with) M"}},
+ {"id":117,"s":1,"t":9,"v":{"i":"interacts with","name":"Q1 (interacts with) N"}},
+ {"id":118,"s":2,"t":9,"v":{"i":"interacts with","name":"Q2 (interacts with) N"}},
+ {"id":119,"s":9,"t":1,"v":{"i":"interacts with","name":"N (interacts with) Q1"}},
+ {"id":120,"s":3,"t":8,"v":{"i":"interacts with","name":"L (interacts with) M"}}
+]},
+{"networkAttributes":[
+ {"name":"Neighborhood query on network - TraversalCases","prov:wasDerivedFrom":"2f3cc7a5-748c-43b3-86f0-1935f95a1d22","prov:wasGeneratedBy":"NDEx Neighborhood Query/v1.1 (Depth=1; Query terms=\"Q1 X\")"}
+]},
+{"nodes":[
+ {"id":1,"v":{"n":"Q1","querynode":true}},
+ {"id":2,"v":{"n":"Q2"}},
+ {"id":3,"v":{"n":"L"}},
+ {"id":4,"v":{"n":"S"}},
+ {"id":8,"v":{"n":"M"}},
+ {"id":9,"v":{"n":"N"}},
+ {"id":11,"v":{"n":"X","querynode":true}},
+ {"id":12,"v":{"n":"Y"}}
+]},
+{"status":[{"success":true}]}
+]

@@ -1,0 +1,21 @@
+[
+{"CXVersion":"2.0","hasFragments":true},
+{"metaData":[
+ {"name":"attributeDeclarations"},
+ {"name":"cyTableColumn"},
+ {"name":"edges"},
+ {"name":"networkAttributes"},
+ {"name":"nodes"},
+ {"name":"visualEditorProperties"},
+ {"name":"visualProperties"}
+]},
+{"attributeDeclarations":[
+ {"edges":{"interaction":{"a":"i","d":"string"},"name":{"d":"string"}},"networkAttributes":{"EdgeLimitExceeded":{"d":"boolean"},"name":{"d":"string"},"prov:wasDerivedFrom":{"d":"string"},"prov:wasGeneratedBy":{"d":"string"}},"nodes":{"name":{"a":"n","d":"string"},"querynode":{"d":"boolean","v":false}}}
+]},
+{"edges":[
+ {"id":169,"s":157,"t":159,"v":{"i":"interacts with","name":"B (interacts with) F"}},
+ {"id":171,"s":157,"t":165,"v":{"i":"interacts with","name":"B (interacts with) A"}},
+ {"id":173,"s":163,"t":157,"v":{"i":"interacts with","name":"C (interacts with) B"}}
+]},
+{"error":"EdgeLimitExceeded","success":false}
+]

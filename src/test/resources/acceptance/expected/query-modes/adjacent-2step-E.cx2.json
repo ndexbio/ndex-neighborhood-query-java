@@ -1,0 +1,38 @@
+[
+{"CXVersion":"2.0","hasFragments":true},
+{"metaData":[
+ {"name":"attributeDeclarations"},
+ {"name":"cyTableColumn"},
+ {"name":"edges"},
+ {"name":"networkAttributes"},
+ {"name":"nodes"},
+ {"name":"visualEditorProperties"},
+ {"name":"visualProperties"}
+]},
+{"attributeDeclarations":[
+ {"edges":{"interaction":{"a":"i","d":"string"},"name":{"d":"string"}},"networkAttributes":{"EdgeLimitExceeded":{"d":"boolean"},"name":{"d":"string"},"prov:wasDerivedFrom":{"d":"string"},"prov:wasGeneratedBy":{"d":"string"}},"nodes":{"name":{"a":"n","d":"string"},"querynode":{"d":"boolean","v":false}}}
+]},
+{"edges":[
+ {"id":167,"s":157,"t":155,"v":{"i":"interacts with","name":"B (interacts with) E"}},
+ {"id":169,"s":157,"t":159,"v":{"i":"interacts with","name":"B (interacts with) F"}},
+ {"id":171,"s":157,"t":165,"v":{"i":"interacts with","name":"B (interacts with) A"}},
+ {"id":173,"s":163,"t":157,"v":{"i":"interacts with","name":"C (interacts with) B"}}
+]},
+{"networkAttributes":[
+ {"name":"Adjacent query on network - NetworkQueryModes","prov:wasDerivedFrom":"5d186918-4dfd-11ef-a7fd-005056ae23aa","prov:wasGeneratedBy":"NDEx Adjacent Query/v1.1 (Depth=2; Query terms=\"E\")"}
+]},
+{"nodes":[
+ {"id":155,"v":{"n":"E","querynode":true}},
+ {"id":157,"v":{"n":"B"}},
+ {"id":159,"v":{"n":"F"}},
+ {"id":163,"v":{"n":"C"}},
+ {"id":165,"v":{"n":"A"}}
+]},
+{"visualEditorProperties":[
+ {"properties":{"NETWORK_CENTER_X_LOCATION":-120.5,"NETWORK_CENTER_Y_LOCATION":13.5,"NETWORK_SCALE_FACTOR":2.0793045,"arrowColorMatchesEdge":false,"nodeCustomGraphicsSizeSync":true,"nodeSizeLocked":true}}
+]},
+{"visualProperties":[
+ {"default":{"edge":{"EDGE_CURVED":true,"EDGE_LABEL_AUTOROTATE":false,"EDGE_LABEL_BACKGROUND_COLOR":"#B6B6B6","EDGE_LABEL_BACKGROUND_OPACITY":1.0,"EDGE_LABEL_BACKGROUND_SHAPE":"NONE","EDGE_LABEL_COLOR":"#000000","EDGE_LABEL_FONT_FACE":{"FONT_FAMILY":"sans-serif","FONT_NAME":"Dialog","FONT_STYLE":"normal","FONT_WEIGHT":"normal"},"EDGE_LABEL_FONT_SIZE":10,"EDGE_LABEL_MAX_WIDTH":200.0,"EDGE_LABEL_OPACITY":1.0,"EDGE_LABEL_POSITION":{"EDGE_ANCHOR":"C","JUSTIFICATION":"center","LABEL_ANCHOR":"C","MARGIN_X":0.0,"MARGIN_Y":0.0},"EDGE_LABEL_ROTATION":0.0,"EDGE_LINE_COLOR":"#848484","EDGE_LINE_STYLE":"solid","EDGE_OPACITY":1.0,"EDGE_SELECTED":"false","EDGE_SELECTED_PAINT":"#FF0000","EDGE_SOURCE_ARROW_COLOR":"#000000","EDGE_SOURCE_ARROW_SELECTED_PAINT":"#FFFF00","EDGE_SOURCE_ARROW_SHAPE":"none","EDGE_SOURCE_ARROW_SIZE":6.0,"EDGE_STACKING":"AUTO_BEND","EDGE_STACKING_DENSITY":0.5,"EDGE_STROKE_SELECTED_PAINT":"#FF0000","EDGE_TARGET_ARROW_COLOR":"#000000","EDGE_TARGET_ARROW_SELECTED_PAINT":"#FFFF00","EDGE_TARGET_ARROW_SHAPE":"none","EDGE_TARGET_ARROW_SIZE":6.0,"EDGE_VISIBILITY":"element","EDGE_WIDTH":2.0,"EDGE_Z_ORDER":0.0},"network":{"NETWORK_BACKGROUND_COLOR":"#FFFFFF"},"node":{"COMPOUND_NODE_PADDING":"10.0","COMPOUND_NODE_SHAPE":"ROUND_RECTANGLE","NODE_BACKGROUND_COLOR":"#89D0F5","NODE_BACKGROUND_OPACITY":1.0,"NODE_BORDER_COLOR":"#CCCCCC","NODE_BORDER_OPACITY":1.0,"NODE_BORDER_STYLE":"solid","NODE_BORDER_WIDTH":0.0,"NODE_CUSTOMGRAPHICS_POSITION_1":{"ENTITY_ANCHOR":"C","GRAPHICS_ANCHOR":"C","JUSTIFICATION":"center","MARGIN_X":0.0,"MARGIN_Y":0.0},"NODE_CUSTOMGRAPHICS_POSITION_2":{"ENTITY_ANCHOR":"C","GRAPHICS_ANCHOR":"C","JUSTIFICATION":"center","MARGIN_X":0.0,"MARGIN_Y":0.0},"NODE_CUSTOMGRAPHICS_POSITION_3":{"ENTITY_ANCHOR":"C","GRAPHICS_ANCHOR":"C","JUSTIFICATION":"center","MARGIN_X":0.0,"MARGIN_Y":0.0},"NODE_CUSTOMGRAPHICS_POSITION_4":{"ENTITY_ANCHOR":"C","GRAPHICS_ANCHOR":"C","JUSTIFICATION":"center","MARGIN_X":0.0,"MARGIN_Y":0.0},"NODE_CUSTOMGRAPHICS_POSITION_5":{"ENTITY_ANCHOR":"C","GRAPHICS_ANCHOR":"C","JUSTIFICATION":"center","MARGIN_X":0.0,"MARGIN_Y":0.0},"NODE_CUSTOMGRAPHICS_POSITION_6":{"ENTITY_ANCHOR":"C","GRAPHICS_ANCHOR":"C","JUSTIFICATION":"center","MARGIN_X":0.0,"MARGIN_Y":0.0},"NODE_CUSTOMGRAPHICS_POSITION_7":{"ENTITY_ANCHOR":"C","GRAPHICS_ANCHOR":"C","JUSTIFICATION":"center","MARGIN_X":0.0,"MARGIN_Y":0.0},"NODE_CUSTOMGRAPHICS_POSITION_8":{"ENTITY_ANCHOR":"C","GRAPHICS_ANCHOR":"C","JUSTIFICATION":"center","MARGIN_X":0.0,"MARGIN_Y":0.0},"NODE_CUSTOMGRAPHICS_POSITION_9":{"ENTITY_ANCHOR":"C","GRAPHICS_ANCHOR":"C","JUSTIFICATION":"center","MARGIN_X":0.0,"MARGIN_Y":0.0},"NODE_CUSTOMGRAPHICS_SIZE_1":50.0,"NODE_CUSTOMGRAPHICS_SIZE_2":50.0,"NODE_CUSTOMGRAPHICS_SIZE_3":50.0,"NODE_CUSTOMGRAPHICS_SIZE_4":50.0,"NODE_CUSTOMGRAPHICS_SIZE_5":50.0,"NODE_CUSTOMGRAPHICS_SIZE_6":50.0,"NODE_CUSTOMGRAPHICS_SIZE_7":50.0,"NODE_CUSTOMGRAPHICS_SIZE_8":50.0,"NODE_CUSTOMGRAPHICS_SIZE_9":50.0,"NODE_HEIGHT":35.0,"NODE_LABEL_BACKGROUND_COLOR":"#B6B6B6","NODE_LABEL_BACKGROUND_OPACITY":1.0,"NODE_LABEL_BACKGROUND_SHAPE":"NONE","NODE_LABEL_COLOR":"#000000","NODE_LABEL_FONT_FACE":{"FONT_FAMILY":"sans-serif","FONT_NAME":"SansSerif","FONT_STYLE":"normal","FONT_WEIGHT":"normal"},"NODE_LABEL_FONT_SIZE":12,"NODE_LABEL_MAX_WIDTH":200.0,"NODE_LABEL_OPACITY":1.0,"NODE_LABEL_POSITION":{"HORIZONTAL_ALIGN":"center","HORIZONTAL_ANCHOR":"center","JUSTIFICATION":"center","MARGIN_X":0.0,"MARGIN_Y":0.0,"VERTICAL_ALIGN":"center","VERTICAL_ANCHOR":"center"},"NODE_LABEL_ROTATION":0.0,"NODE_SELECTED":false,"NODE_SELECTED_PAINT":"#FFFF00","NODE_SHAPE":"ellipse","NODE_VISIBILITY":"element","NODE_WIDTH":35.0,"NODE_X_LOCATION":0.0,"NODE_Y_LOCATION":0.0,"NODE_Z_LOCATION":0.0}},"nodeMapping":{"NODE_LABEL":{"definition":{"attribute":"name","type":"string"},"type":"PASSTHROUGH"}}}
+]},
+{"status":[{"success":true}]}
+]

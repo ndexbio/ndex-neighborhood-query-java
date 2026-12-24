@@ -1,0 +1,18 @@
+[
+{"CXVersion":"2.0","hasFragments":true},
+{"metaData":[
+ {"name":"attributeDeclarations"},
+ {"name":"networkAttributes"},
+ {"name":"nodes"}
+]},
+{"attributeDeclarations":[
+ {"networkAttributes":{"EdgeLimitExceeded":{"d":"boolean"},"name":{"d":"string"},"prov:wasDerivedFrom":{"d":"string"},"prov:wasGeneratedBy":{"d":"string"}},"nodes":{"name":{"a":"n","d":"string"},"querynode":{"d":"boolean","v":false}}}
+]},
+{"networkAttributes":[
+ {"name":"Neighborhood query on network - NodesOnly","prov:wasDerivedFrom":"d3442940-609f-456e-b09e-4a3ba2cd60d5","prov:wasGeneratedBy":"NDEx Neighborhood Query/v1.1 (Depth=1; Query terms=\"Solo1\")"}
+]},
+{"nodes":[
+ {"id":1,"v":{"n":"Solo1","querynode":true}}
+]},
+{"status":[{"success":true}]}
+]

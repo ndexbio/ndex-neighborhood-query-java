@@ -1,0 +1,36 @@
+[
+{"numberVerification":[{"longNumber":281474976710655}]},
+{"metaData":[
+ {"consistencyGroup":1,"name":"edgeAttributes","version":"1.0"},
+ {"consistencyGroup":1,"name":"edges","version":"1.0"},
+ {"consistencyGroup":1,"name":"networkAttributes","version":"1.0"},
+ {"name":"nodeAttributes","version":"1.0"},
+ {"consistencyGroup":1,"name":"nodes","version":"1.0"}
+]},
+{"edgeAttributes":[
+ {"d":"string","n":"name","po":111,"v":"X (interacts with) Y"}
+]},
+{"edges":[
+ {"@id":111,"i":"interacts with","s":11,"t":12}
+]},
+{"networkAttributes":[
+ {"d":"string","n":"name","v":"Neighborhood  query result on network - TraversalCases"},
+ {"d":"string","n":"prov:wasDerivedFrom","v":"2f3cc7a5-748c-43b3-86f0-1935f95a1d22"},
+ {"d":"string","n":"prov:wasGeneratedBy","v":"NDEx Neighborhood Query/v1.1 (Depth=1; Query terms=\"X\")"}
+]},
+{"nodeAttributes":[
+ {"d":"boolean","n":"querynode","po":11,"v":"true"}
+]},
+{"nodes":[
+ {"@id":11,"n":"X"},
+ {"@id":12,"n":"Y"}
+]},
+{"metaData":[
+ {"elementCount":1,"name":"edgeAttributes","version":"1.0"},
+ {"elementCount":1,"idCounter":111,"name":"edges","version":"1.0"},
+ {"elementCount":3,"name":"networkAttributes","version":"1.0"},
+ {"elementCount":1,"name":"nodeAttributes","version":"1.0"},
+ {"elementCount":2,"idCounter":12,"name":"nodes","version":"1.0"}
+]},
+{"status":[{"error":"","success":true}]}
+]

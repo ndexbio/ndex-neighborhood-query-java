@@ -1,0 +1,31 @@
+[
+{"CXVersion":"2.0","hasFragments":true},
+{"metaData":[
+ {"name":"edges"},
+ {"name":"networkAttributes"},
+ {"name":"nodes"}
+]},
+{"attributeDeclarations":[
+ {"networkAttributes":{"EdgeLimitExceeded":{"d":"boolean"},"name":{"d":"string"},"prov:wasDerivedFrom":{"d":"string"},"prov:wasGeneratedBy":{"d":"string"}},"nodes":{"querynode":{"d":"boolean","v":false}}}
+]},
+{"edges":[
+ {"id":167,"s":157,"t":155},
+ {"id":169,"s":157,"t":159},
+ {"id":171,"s":157,"t":165},
+ {"id":173,"s":163,"t":157},
+ {"id":175,"s":163,"t":159},
+ {"id":179,"s":163,"t":165},
+ {"id":181,"s":165,"t":159}
+]},
+{"networkAttributes":[
+ {"name":"Neighborhood query on network - ","prov:wasDerivedFrom":"37ce09a2-5339-4aa8-9bb6-e6e762388b3c","prov:wasGeneratedBy":"NDEx Neighborhood Query/v1.1 (Depth=1; Query terms=\"B\")"}
+]},
+{"nodes":[
+ {"id":155},
+ {"id":157,"v":{"querynode":true}},
+ {"id":159},
+ {"id":163},
+ {"id":165}
+]},
+{"status":[{"success":true}]}
+]

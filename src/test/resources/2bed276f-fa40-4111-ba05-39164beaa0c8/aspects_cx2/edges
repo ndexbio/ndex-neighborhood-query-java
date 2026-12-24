@@ -1,0 +1,1 @@
+[{"id":11,"s":1,"t":2,"v":{"i":"activates","weight":0.8,"evidence_count":2}},{"id":12,"s":2,"t":1,"v":{"i":"inhibits","weight":0.3}},{"id":13,"s":1,"t":3,"v":{"i":"binds","weight":1.0,"directed":false}},{"id":14,"s":4,"t":1,"v":{"i":"modifies","weight":0.25,"sources":["s1","s2"]}}]

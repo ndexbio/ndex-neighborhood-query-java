@@ -1,0 +1,1 @@
+[{"name":"AnnotatedNetwork","description":"A small network with every kind of annotation the query service filters.","version":"1.0","prov:wasDerivedFrom":"00000000-0000-4000-8000-00000000abcd","prov:wasGeneratedBy":"NDEx Neighborhood Query/v1.1 (Depth=1; Query terms=\"Alpha\")","labels":["test","annotated"]}]

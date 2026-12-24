@@ -1,0 +1,22 @@
+[
+{"CXVersion":"2.0","hasFragments":true},
+{"metaData":[
+ {"name":"edges"},
+ {"name":"networkAttributes"},
+ {"name":"nodes"}
+]},
+{"attributeDeclarations":[
+ {"networkAttributes":{"EdgeLimitExceeded":{"d":"boolean"},"name":{"d":"string"},"prov:wasDerivedFrom":{"d":"string"},"prov:wasGeneratedBy":{"d":"string"}},"nodes":{"querynode":{"d":"boolean","v":false}}}
+]},
+{"edges":[
+ {"id":171,"s":157,"t":165}
+]},
+{"networkAttributes":[
+ {"name":"Direct query on network - ","prov:wasDerivedFrom":"37ce09a2-5339-4aa8-9bb6-e6e762388b3c","prov:wasGeneratedBy":"NDEx Direct Query/v1.1 (Depth=1; Query terms=\"A B\")"}
+]},
+{"nodes":[
+ {"id":157,"v":{"querynode":true}},
+ {"id":165,"v":{"querynode":true}}
+]},
+{"status":[{"success":true}]}
+]

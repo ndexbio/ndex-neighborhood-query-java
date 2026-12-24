@@ -1,0 +1,67 @@
+[
+{"CXVersion":"2.0","hasFragments":true},
+{"metaData":[
+ {"name":"attributeDeclarations"},
+ {"name":"citations"},
+ {"name":"edgeBypasses"},
+ {"name":"edgeCitations"},
+ {"name":"edgeSupports"},
+ {"name":"edges"},
+ {"name":"functionTerms"},
+ {"name":"networkAttributes"},
+ {"name":"nodeBypasses"},
+ {"name":"nodeCitations"},
+ {"name":"nodeSupports"},
+ {"name":"nodes"},
+ {"name":"supports"},
+ {"name":"visualEditorProperties"},
+ {"name":"visualProperties"}
+]},
+{"attributeDeclarations":[
+ {"edges":{"directed":{"d":"boolean","v":true},"evidence_count":{"d":"integer"},"interaction":{"a":"i","d":"string"},"sources":{"d":"list_of_string"},"weight":{"d":"double"}},"networkAttributes":{"EdgeLimitExceeded":{"d":"boolean"},"description":{"d":"string"},"labels":{"d":"list_of_string"},"name":{"d":"string"},"prov:wasDerivedFrom":{"d":"string"},"prov:wasGeneratedBy":{"d":"string"},"version":{"d":"string"}},"nodes":{"aliases":{"d":"list_of_string"},"big":{"d":"long"},"degree":{"d":"integer"},"expressed":{"d":"boolean"},"name":{"a":"n","d":"string"},"querynode":{"d":"boolean","v":false},"represents":{"a":"r","d":"string"},"score":{"d":"double"},"scores":{"d":"list_of_double"},"type":{"d":"string","v":"protein"}}}
+]},
+{"citations":[
+ {"@id":1,"attributes":[],"dc:identifier":"doi:10.0000/example.1","dc:title":"Example citation 1","dc:type":"URI"},
+ {"@id":3,"attributes":[],"dc:identifier":"doi:10.0000/example.3","dc:title":"Example citation 3","dc:type":"URI"}
+]},
+{"edgeBypasses":[]},
+{"edgeCitations":[
+ {"citations":[1,3],"po":[11]}
+]},
+{"edgeSupports":[
+ {"po":[12],"supports":[2,3]}
+]},
+{"edges":[
+ {"id":11,"s":1,"t":2,"v":{"evidence_count":2,"i":"activates","weight":0.8}},
+ {"id":12,"s":2,"t":1,"v":{"i":"inhibits","weight":0.3}}
+]},
+{"functionTerms":[]},
+{"networkAttributes":[
+ {"description":"A small network with every kind of annotation the query service filters.","labels":["test","annotated"],"name":"Direct query on network - AnnotatedNetwork","prov:wasDerivedFrom":"2bed276f-fa40-4111-ba05-39164beaa0c8","prov:wasGeneratedBy":"NDEx Direct Query/v1.1 (Depth=1; Query terms=\"Alpha Beta\")","version":"1.0"}
+]},
+{"nodeBypasses":[
+ {"id":1,"v":{"NODE_BACKGROUND_COLOR":"#FF0000"}}
+]},
+{"nodeCitations":[
+ {"citations":[1],"po":[2]}
+]},
+{"nodeSupports":[
+ {"po":[1],"supports":[1]}
+]},
+{"nodes":[
+ {"id":1,"v":{"aliases":["a1","alpha-1"],"degree":3,"expressed":true,"n":"Alpha","querynode":true,"r":"ex:alpha","score":0.95}},
+ {"id":2,"v":{"degree":2,"n":"Beta","querynode":true,"r":"ex:beta","score":0.5}}
+]},
+{"supports":[
+ {"@id":1,"attributes":[],"citation":1,"text":"Example support 1"},
+ {"@id":2,"attributes":[],"citation":null,"text":"Example support 2"},
+ {"@id":3,"attributes":[],"citation":3,"text":"Example support 3"}
+]},
+{"visualEditorProperties":[
+ {"properties":{"arrowColorMatchesEdge":false,"nodeSizeLocked":true}}
+]},
+{"visualProperties":[
+ {"default":{"edge":{"EDGE_WIDTH":2.0},"network":{"NETWORK_BACKGROUND_COLOR":"#FFFFFF"},"node":{"NODE_BACKGROUND_COLOR":"#89D0F5","NODE_SHAPE":"ellipse"}},"nodeMapping":{"NODE_LABEL":{"definition":{"attribute":"name","type":"string"},"type":"PASSTHROUGH"}}}
+]},
+{"status":[{"success":true}]}
+]

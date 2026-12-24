@@ -1,0 +1,100 @@
+[
+{"numberVerification":[{"longNumber":281474976710655}]},
+{"metaData":[
+ {"consistencyGroup":1,"name":"@context","version":"1.0"},
+ {"consistencyGroup":1,"name":"cartesianLayout","version":"1.0"},
+ {"consistencyGroup":1,"name":"citations","version":"1.0"},
+ {"consistencyGroup":1,"name":"cyVisualProperties","version":"1.0"},
+ {"consistencyGroup":1,"name":"edgeAttributes","version":"1.0"},
+ {"consistencyGroup":1,"name":"edgeCitations","version":"1.0"},
+ {"consistencyGroup":1,"name":"edgeSupports","version":"1.0"},
+ {"consistencyGroup":1,"name":"edges","version":"1.0"},
+ {"consistencyGroup":1,"name":"functionTerms","version":"1.0"},
+ {"consistencyGroup":1,"name":"networkAttributes","version":"1.0"},
+ {"consistencyGroup":1,"name":"nodeAttributes","version":"1.0"},
+ {"consistencyGroup":1,"name":"nodeCitations","version":"1.0"},
+ {"consistencyGroup":1,"name":"nodeSupports","version":"1.0"},
+ {"consistencyGroup":1,"name":"nodes","version":"1.0"},
+ {"consistencyGroup":1,"name":"supports","version":"1.0"}
+]},
+{"@context":[
+ {"ex":"http://example.org/"}
+]},
+{"citations":[
+ {"@id":1,"attributes":[],"dc:identifier":"doi:10.0000/example.1","dc:title":"Example citation 1","dc:type":"URI"},
+ {"@id":3,"attributes":[],"dc:identifier":"doi:10.0000/example.3","dc:title":"Example citation 3","dc:type":"URI"}
+]},
+{"cyVisualProperties":[
+ {"applies_to":1,"properties":{"NODE_FILL_COLOR":"#FF0000"},"properties_of":"nodes"},
+ {"dependencies":{"arrowColorMatchesEdge":"false"},"properties":{"EDGE_WIDTH":"2.0"},"properties_of":"edges:default"},
+ {"dependencies":{"nodeSizeLocked":"true"},"mappings":{"NODE_LABEL":{"definition":"COL=name,T=string","type":"PASSTHROUGH"}},"properties":{"NODE_FILL_COLOR":"#89D0F5","NODE_SHAPE":"ELLIPSE"},"properties_of":"nodes:default"},
+ {"properties":{"NETWORK_BACKGROUND_PAINT":"#FFFFFF"},"properties_of":"network"}
+]},
+{"edgeAttributes":[
+ {"d":"double","n":"weight","po":11,"v":"0.8"},
+ {"d":"integer","n":"evidence_count","po":11,"v":"2"},
+ {"d":"double","n":"weight","po":12,"v":"0.3"}
+]},
+{"edgeCitations":[
+ {"citations":[1,3],"po":[11]}
+]},
+{"edgeSupports":[
+ {"po":[12],"supports":[2,3]}
+]},
+{"edges":[
+ {"@id":11,"i":"activates","s":1,"t":2},
+ {"@id":12,"i":"inhibits","s":2,"t":1}
+]},
+{"functionTerms":[]},
+{"networkAttributes":[
+ {"d":"list_of_string","n":"labels","v":["test","annotated"]},
+ {"d":"string","n":"description","v":"A small network with every kind of annotation the query service filters."},
+ {"d":"string","n":"name","v":"Neighborhood  query result on network - AnnotatedNetwork"},
+ {"d":"string","n":"prov:wasDerivedFrom","v":"2bed276f-fa40-4111-ba05-39164beaa0c8"},
+ {"d":"string","n":"prov:wasGeneratedBy","v":"NDEx Neighborhood Query/v1.1 (Depth=1; Query terms=\"Beta\")"},
+ {"d":"string","n":"version","v":"1.0"}
+]},
+{"nodeAttributes":[
+ {"d":"boolean","n":"expressed","po":1,"v":"true"},
+ {"d":"double","n":"score","po":1,"v":"0.95"},
+ {"d":"integer","n":"degree","po":1,"v":"3"},
+ {"d":"list_of_string","n":"aliases","po":1,"v":["a1","alpha-1"]},
+ {"d":"string","n":"type","po":1,"v":"protein"},
+ {"d":"boolean","n":"querynode","po":2,"v":"true"},
+ {"d":"double","n":"score","po":2,"v":"0.5"},
+ {"d":"integer","n":"degree","po":2,"v":"2"},
+ {"d":"string","n":"type","po":2,"v":"protein"}
+]},
+{"nodeCitations":[
+ {"citations":[1],"po":[2]}
+]},
+{"nodeSupports":[
+ {"po":[1],"supports":[1]}
+]},
+{"nodes":[
+ {"@id":1,"n":"Alpha","r":"ex:alpha"},
+ {"@id":2,"n":"Beta","r":"ex:beta"}
+]},
+{"supports":[
+ {"@id":1,"attributes":[],"citation":1,"text":"Example support 1"},
+ {"@id":2,"attributes":[],"citation":null,"text":"Example support 2"},
+ {"@id":3,"attributes":[],"citation":3,"text":"Example support 3"}
+]},
+{"metaData":[
+ {"elementCount":1,"name":"@context","version":"1.0"},
+ {"elementCount":2,"idCounter":3,"name":"citations","version":"1.0"},
+ {"elementCount":4,"name":"cyVisualProperties","version":"1.0"},
+ {"elementCount":3,"name":"edgeAttributes","version":"1.0"},
+ {"elementCount":1,"name":"edgeCitations","version":"1.0"},
+ {"elementCount":1,"name":"edgeSupports","version":"1.0"},
+ {"elementCount":2,"idCounter":12,"name":"edges","version":"1.0"},
+ {"elementCount":0,"name":"functionTerms","version":"1.0"},
+ {"elementCount":6,"name":"networkAttributes","version":"1.0"},
+ {"elementCount":9,"name":"nodeAttributes","version":"1.0"},
+ {"elementCount":1,"name":"nodeCitations","version":"1.0"},
+ {"elementCount":1,"name":"nodeSupports","version":"1.0"},
+ {"elementCount":2,"idCounter":2,"name":"nodes","version":"1.0"},
+ {"elementCount":3,"idCounter":3,"name":"supports","version":"1.0"}
+]},
+{"status":[{"error":"","success":true}]}
+]

@@ -1,0 +1,28 @@
+[
+{"numberVerification":[{"longNumber":281474976710655}]},
+{"metaData":[
+ {"consistencyGroup":1,"name":"networkAttributes","version":"1.0"},
+ {"name":"nodeAttributes","version":"1.0"},
+ {"consistencyGroup":1,"name":"nodes","version":"1.0"}
+]},
+{"edges":[]},
+{"networkAttributes":[
+ {"d":"string","n":"name","v":"Interconnect query result on network - NodesOnly"},
+ {"d":"string","n":"prov:wasDerivedFrom","v":"d3442940-609f-456e-b09e-4a3ba2cd60d5"},
+ {"d":"string","n":"prov:wasGeneratedBy","v":"NDEx Interconnect Query/v1.1 (Query=\"Solo1 Solo2\")"}
+]},
+{"nodeAttributes":[
+ {"d":"boolean","n":"querynode","po":1,"v":"true"},
+ {"d":"boolean","n":"querynode","po":2,"v":"true"}
+]},
+{"nodes":[
+ {"@id":1,"n":"Solo1"},
+ {"@id":2,"n":"Solo2"}
+]},
+{"metaData":[
+ {"elementCount":3,"name":"networkAttributes","version":"1.0"},
+ {"elementCount":2,"name":"nodeAttributes","version":"1.0"},
+ {"elementCount":2,"idCounter":2,"name":"nodes","version":"1.0"}
+]},
+{"status":[{"error":"","success":true}]}
+]
