@@ -1,5 +1,0 @@
-# Example of the sudoers file that deploy.sh needs. It lets the user that runs
-# the query service restart it, and nothing else. Replace the-service-user and
-# install it as /etc/sudoers.d/ndex-query, owned by root, with mode 0440.
-# See README.md in this directory.
-the-service-user ALL=(root) NOPASSWD: /usr/bin/systemctl restart ndex-query.service

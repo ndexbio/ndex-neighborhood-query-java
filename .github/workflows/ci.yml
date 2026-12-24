@@ -36,9 +36,6 @@ jobs:
           mvn --batch-mode --no-transfer-progress verify
           "-Dbuild.commit=$GITHUB_SHA" "-Dbuild.branch=$GITHUB_REF_NAME"
 
-      - name: Test the deploy script with the jar
-        run: bash deploy/test-deploy.sh target/NDExQuery-*.jar
-
       # The publish job gets the jar that was tested here, not one it builds again.
       - name: Collect the jar
         if: github.event_name == 'push'
@@ -61,7 +58,7 @@ jobs:
           retention-days: 1
 
   # Publishes the jar of a push to develop or master as the build of that branch,
-  # which deploy/deploy.sh installs on a server. Each branch has one pre-release,
+  # which is what gets installed on a server. Each branch has one pre-release,
   # build-<branch>, and the jar in it is replaced, so there is one jar per branch.
   publish:
     name: Publish the jar
@@ -99,8 +96,6 @@ jobs:
           - Built by: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
           - Published: $(date -u +%Y-%m-%dT%H:%M:%SZ)
 
-          \`deploy.sh $BRANCH\` installs it on a server. See \`deploy/README.md\`.
-
           The tag \`$TAG\` only holds this pre-release. It does not move, so it is not
           the commit of the build.
           EOF
@@ -110,7 +105,7 @@ jobs:
               --title "Build of $BRANCH" --notes-file notes.md
           fi
           # The checksum goes last. A server that downloads in between gets a jar that
-          # does not match its checksum, and deploy.sh then changes nothing.
+          # does not match its checksum, and must not install it.
           gh release upload "$TAG" NDExQuery.jar --clobber
           gh release upload "$TAG" NDExQuery.jar.sha256 --clobber
           gh release edit "$TAG" --prerelease --title "Build of $BRANCH" --notes-file notes.md

@@ -12,7 +12,7 @@ public class BuildInfoTest {
 
 	/**
 	 * Fails if Maven stops filling in build.properties, for example when the resource filtering
-	 * in pom.xml is changed. deploy/deploy.sh refuses a jar that does not say what it was built from.
+	 * in pom.xml is changed. A deployment has to refuse a jar that does not say what it was built from.
 	 */
 	@Test
 	public void testMavenFillsInTheVersionAndTheBuildTime() {

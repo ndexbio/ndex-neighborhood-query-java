@@ -264,12 +264,12 @@ public class MessageResourceTests {
 		assertJsonContentType(response);
 		JsonNode status = MAPPER.readTree(response.body());
 		assertEquals("online", status.path("status").asText());
-		// The build, which deploy/deploy.sh compares with the jar it installed.
+		// The build, which a deployment compares with the jar it installed.
 		assertEquals(BuildInfo.VERSION, status.path("version").asText());
 		assertEquals(BuildInfo.COMMIT, status.path("commit").asText());
 		assertEquals(BuildInfo.BRANCH, status.path("branch").asText());
 		assertEquals(BuildInfo.TIME, status.path("buildTime").asText());
-		// The process that answers, which deploy/deploy.sh compares with the one systemd started.
+		// The process that answers, which a deployment compares with the one it started.
 		assertEquals(String.valueOf(ProcessHandle.current().pid()), status.path("pid").asText());
 		assertEquals(Set.of("status", "version", "commit", "branch", "buildTime", "pid"),
 				Set.copyOf(MAPPER.convertValue(status, Map.class).keySet()));

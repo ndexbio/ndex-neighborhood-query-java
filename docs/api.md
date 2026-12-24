@@ -38,9 +38,9 @@ Returns `200` with the build that is running:
 | `buildTime` | When the jar was built, in UTC |
 | `pid` | The process id of the service |
 
-`deploy/deploy.sh` uses `commit` and `branch` to check that the build it
-installed is the one answering, and `pid` to check that the answer comes from
-the process systemd started.
+A deployment can use `commit`, `branch` and `buildTime` to check that the build
+it installed is the one answering, and `pid` to check that the answer comes from
+the process it started and not from another one that holds the port.
 
 ## POST /network/{networkId}/query
 

@@ -105,17 +105,20 @@ property, for example
 
 ### Deployment
 
-GitHub Actions publishes the jar of every push to `develop` and `master`. A
-script on the server, `deploy/deploy.sh`, downloads the jar of a branch, checks
-it, restarts the service and puts the previous build back if the new one does
-not come up:
+GitHub Actions publishes the jar of every push to `develop` and `master`, once
+the tests have passed. Each branch has one pre-release on GitHub, `build-develop`
+or `build-master`, with `NDExQuery.jar` and `NDExQuery.jar.sha256`. A new build
+replaces the files, so there is one jar per branch.
 
-```Bash
-ssh -t <server> /path/to/the/service/deploy.sh develop
-```
+A deployment can rely on this:
 
-See [deploy/README.md](deploy/README.md) for how it works and how to set up a
-server.
+- `GET /status` reports the build that is running and the process id of the
+  service. See the [API reference](docs/api.md#get-status).
+- The jar says what it was built from, in `org/ndexbio/build.properties`.
+- The service ends with exit code 1 when it cannot start.
+
+The tooling that installs a build on the NDEx servers is not in this
+repository.
 
 ### Example query
 
@@ -150,9 +153,8 @@ endpoints over HTTP: it starts the embedded server on a free port, reads the
 test networks in `src/test/resources` and replaces Solr with a fake.
 
 Pull requests are built and tested by GitHub Actions
-(`.github/workflows/ci.yml`), which runs `mvn verify` and then tests the deploy
-script with the jar (`deploy/test-deploy.sh`). The same build runs after every
-merge into `develop` or `master`, and its jar is published for
+(`.github/workflows/ci.yml`), which runs `mvn verify`. The same build runs
+after every merge into `develop` or `master`, and its jar is published for
 [deployment](#deployment).
 
 Development happens on the `develop` branch; open pull requests against it.
