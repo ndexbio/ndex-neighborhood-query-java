@@ -17,6 +17,7 @@ public class BadRequestExceptionMapper implements ExceptionMapper<BadRequestExce
     {
     	MDC.put("error", exception.getMessage());
     	logger.error("SERVER ERROR:", exception);
+    	exception.getNDExError().setStackTrace(null);
         return Response
             .status(Status.BAD_REQUEST)
             .entity(exception.getNdexExceptionInJason())

@@ -618,7 +618,7 @@ public class MessageResourceTests {
 		for (String endpoint : List.of("/network/not-a-uuid/query", "/network/not-a-uuid/interconnectquery")) {
 			HttpResponse<String> response = post(endpoint, query("B", 1, List.of(B)));
 
-			assertErrorObject(response, 500, "Uncaught exception java.lang.IllegalArgumentException: Invalid UUID string: not-a-uuid");
+			assertErrorObject(response, 400, "NDEx_Bad_Request_Exception", "Invalid network id: not-a-uuid");
 		}
 	}
 
@@ -627,10 +627,18 @@ public class MessageResourceTests {
 		for (String endpoint : List.of(NEIGHBORHOOD_QUERY, INTERCONNECT_QUERY)) {
 			HttpResponse<String> response = post(endpoint, "");
 
-			assertEquals(500, response.statusCode(), endpoint);
-			assertJsonContentType(response);
-			assertEquals("NDEx_Exception", MAPPER.readTree(response.body()).path("errorCode").asText(), endpoint);
+			assertErrorObject(response, 400, "NDEx_Bad_Request_Exception", "The request has no body.");
 		}
+	}
+
+	@Test
+	public void testBodyWithoutStartingNodes() throws Exception {
+		for (String endpoint : List.of(NEIGHBORHOOD_QUERY, INTERCONNECT_QUERY)) {
+			HttpResponse<String> response = post(endpoint, "{\"searchDepth\":1}");
+
+			assertErrorObject(response, 400, "NDEx_Bad_Request_Exception", "The request has neither nodeIds nor a searchString.");
+		}
+		assertTrue(solrClients.isEmpty(), "Solr is not asked when there is nothing to search for");
 	}
 
 	/** Errors that RESTEasy raises before a resource method is called get the same error object. */
@@ -638,11 +646,20 @@ public class MessageResourceTests {
 	public void testWrongHttpMethod() throws Exception {
 		HttpResponse<String> response = get(baseUri + NEIGHBORHOOD_QUERY);
 
-		assertEquals(500, response.statusCode());
+		assertEquals(405, response.statusCode());
+		assertTrue(response.headers().firstValue("Allow").orElse("").contains("POST"), "the methods that are allowed");
 		assertJsonContentType(response);
 		JsonNode error = MAPPER.readTree(response.body());
 		assertEquals("NDEx_Exception", error.path("errorCode").asText());
-		assertTrue(error.path("message").asText().startsWith("Uncaught exception jakarta.ws.rs.NotAllowedException"), error.path("message").asText());
+		assertFalse(error.has("stackTrace"), "the stack trace is only in the log");
+	}
+
+	@Test
+	public void testUnknownPath() throws Exception {
+		HttpResponse<String> response = get(baseUri + "/nosuchthing");
+
+		assertEquals(404, response.statusCode());
+		assertJsonContentType(response);
 	}
 
 	@Test
@@ -1185,6 +1202,7 @@ public class MessageResourceTests {
 		JsonNode error = MAPPER.readTree(response.body());
 		assertEquals(errorCode, error.path("errorCode").asText(), () -> response.uri().toString());
 		assertEquals(message, error.path("message").asText(), () -> response.uri().toString());
+		assertFalse(error.has("stackTrace"), "the stack trace is only in the log");
 	}
 
 	private static void assertJsonContentType(HttpResponse<String> response) {

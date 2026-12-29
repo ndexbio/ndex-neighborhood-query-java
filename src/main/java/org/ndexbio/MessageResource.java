@@ -31,6 +31,7 @@ import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.common.SolrDocument;
 import org.apache.solr.common.SolrDocumentList;
 import org.ndexbio.cxio.util.CxConstants;
+import org.ndexbio.model.exceptions.BadRequestException;
 import org.ndexbio.model.exceptions.NdexException;
 import org.ndexbio.model.exceptions.ObjectNotFoundException;
 import org.ndexbio.model.object.SimplePathQuery;
@@ -130,10 +131,10 @@ public class MessageResource {
 			final SimplePathQuery queryParameters
 			) throws SolrServerException, IOException, NdexException {
 		
+		UUID networkId = validateRequest(networkIdStr, queryParameters);
 		logger.info("Interconnect Query term: " + queryParameters.getSearchString());
 		logger.info("Interconnect Query edgeLimit: " + queryParameters.getEdgeLimit());
 
-		UUID networkId = UUID.fromString(networkIdStr);
 		checkNetworkIsOnDisk(networkId, outputCX2);
 		Set<Long> nodeIds = queryParameters.getNodeIds() == null ?  
 				findStartingNodeIds(networkIdStr, queryParameters.getSearchString()) : 
@@ -168,6 +169,20 @@ public class MessageResource {
 	private static Response emptyNetwork(boolean outputCX2) {
 		return Response.ok().type(MediaType.APPLICATION_JSON_TYPE)
 				.entity(outputCX2 ? EMPTY_CX2_NETWORK : CxConstants.EMPTY_NETWORK).build();
+	}
+
+	private static UUID validateRequest(String networkIdStr, SimplePathQuery queryParameters) throws BadRequestException {
+		UUID networkId;
+		try {
+			networkId = UUID.fromString(networkIdStr);
+		} catch (IllegalArgumentException e) {
+			throw new BadRequestException("Invalid network id: " + networkIdStr);
+		}
+		if (queryParameters == null)
+			throw new BadRequestException("The request has no body.");
+		if (queryParameters.getNodeIds() == null && queryParameters.getSearchString() == null)
+			throw new BadRequestException("The request has neither nodeIds nor a searchString.");
+		return networkId;
 	}
 
 	/**
@@ -260,9 +275,9 @@ public class MessageResource {
 				final SimplePathQuery queryParameters
 				) throws SolrServerException, IOException, NdexException {
 			
+			UUID networkId = validateRequest(networkIdStr, queryParameters);
 			logger.info("Neighorhood Query term: " + queryParameters.getSearchString());
 			logger.info("Neighorhood Query edgeLimit: " + queryParameters.getEdgeLimit());
-			UUID networkId = UUID.fromString(networkIdStr);
 			checkNetworkIsOnDisk(networkId, outputCX2);
 
 			Set<Long> nodeIds = queryParameters.getNodeIds() == null ?  

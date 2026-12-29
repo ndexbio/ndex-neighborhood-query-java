@@ -21,6 +21,7 @@ public class ObjectNotFoundExceptionMapper implements ExceptionMapper<ObjectNotF
     {
     	MDC.put("error", exception.getMessage());
     	logger.warn(exception.getMessage());
+    	exception.getNDExError().setStackTrace(null);
         return Response
             .status(Status.NOT_FOUND)
             .entity(exception.getNdexExceptionInJason())

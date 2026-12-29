@@ -31,32 +31,51 @@ package org.ndexbio;
  */
 
 
+import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.Response.Status;
 import jakarta.ws.rs.ext.ExceptionMapper;
 import jakarta.ws.rs.ext.Provider;
 
 import org.ndexbio.model.exceptions.NdexException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 
 @Provider
 public class DefaultExceptionMapper implements ExceptionMapper<Throwable>
 {
-	//static Logger logger = LoggerFactory.getLogger(NdexExceptionMapper.class);
+	static Logger logger = LoggerFactory.getLogger(DefaultExceptionMapper.class);
 
     @Override
     public Response toResponse(Throwable exception)
     {
-  //  	logger.error("SERVER ERROR:", exception);
+    	if (exception instanceof WebApplicationException) {
+    		return toResponse((WebApplicationException) exception);
+    	}
+    	logger.error("SERVER ERROR:", exception);
     	String errStr = "Uncaught exception "+ exception.getClass().getName() + ": " + 
 				exception.getMessage();
     	MDC.put("error", errStr);
-    	exception.printStackTrace();
     	NdexException e = new NdexException(errStr, exception);
+    	e.getNDExError().setStackTrace(null);
         return Response
             .status(Status.INTERNAL_SERVER_ERROR)
             .entity(e.getNdexExceptionInJason())
      //       .header("WWW-Authenticate", "Basic")
+            .type("application/json")
+            .build();
+    }
+
+    private static Response toResponse(WebApplicationException exception)
+    {
+    	MDC.put("error", exception.getMessage());
+    	logger.warn("Request failed:", exception);
+    	NdexException e = new NdexException(exception.getMessage(), exception);
+    	e.getNDExError().setStackTrace(null);
+        return Response
+            .fromResponse(exception.getResponse())
+            .entity(e.getNdexExceptionInJason())
             .type("application/json")
             .build();
     }

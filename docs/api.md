@@ -275,10 +275,12 @@ because the caller closed the connection. Then the document just stops.
 |---|---|---|
 | Request body is not valid JSON | `400` | Plain text: `Not able to deserialize data provided.` |
 | Solr rejects the search string | `400` | [Error object](#error-object), with the error code `NDEx_Bad_Request_Exception` and Solr's message |
-| `networkId` is not a UUID | `500` | Error object |
-| Request body is missing | `500` | Error object |
+| `networkId` is not a UUID | `400` | Error object, with the error code `NDEx_Bad_Request_Exception` |
+| Request body is missing | `400` | Error object, with the error code `NDEx_Bad_Request_Exception` |
+| Request body has neither `nodeIds` nor `searchString` | `400` | Error object, with the error code `NDEx_Bad_Request_Exception` |
 | `searchString` is used and Solr cannot be reached | `500` | Error object |
-| Wrong HTTP method, for example `GET` on a query endpoint | `500` | Error object |
+| Unknown path | `404` | Error object |
+| Wrong HTTP method, for example `GET` on a query endpoint | `405` | Error object |
 | `nodeIds` is empty, or the search matches no nodes | `200` | An [empty network](#empty-network), in the format of the result |
 | Some of the `nodeIds` do not exist in the network | `200` | The result of the query on the other `nodeIds`. Nothing in it stands for the ids that do not exist |
 | None of the `nodeIds` exist in the network | `200` | A valid result with no nodes and no edges |
@@ -289,8 +291,9 @@ because the caller closed the connection. Then the document just stops.
 The network is checked before the starting nodes are looked up. So when the
 request body was read as a query object, a missing network is a `404` whether
 the body has `nodeIds` or a `searchString`, and Solr is not asked. The check
-comes after the body is read: a body that is not valid JSON is a `400` and a
-missing body is a `500`, as in the rows above, also when the network is missing.
+comes after the body is read: a body that is not valid JSON, is missing, or has
+neither `nodeIds` nor `searchString` is a `400`, as in the rows above, also when
+the network is missing.
 
 ### Empty network
 
@@ -310,13 +313,13 @@ of a result, with no nodes and no edges.
 
 ### Error object
 
-The NDEx error format, as defined by `NDExError` in `ndex-object-model`:
+The NDEx error format, as defined by `NDExError` in `ndex-object-model`. Stack
+traces are written to the log of the service and are not part of the response:
 
 ```json
 {
-  "errorCode": "NDEx_Exception",
-  "message": "Uncaught exception java.lang.IllegalArgumentException: Invalid UUID string: not-a-uuid",
-  "stackTrace": "...",
+  "errorCode": "NDEx_Bad_Request_Exception",
+  "message": "Invalid network id: not-a-uuid",
   "threadId": "18",
   "timeStamp": "2026-12-08 13:57:19,494"
 }
@@ -353,9 +356,6 @@ only to B, so it is left out.
 These are behaviours of the current version that a client has to work around.
 They are documented here so the reference matches the service.
 
-- **Client errors are reported as `500`.** An invalid network id, a missing
-  body and a wrong HTTP method all return `500`, and error bodies include a
-  stack trace.
 - **CX1 results can contain duplicate `querynode` attributes.** When the queried
   network already has `querynode` or `_querynode` node attributes, a node in a
   CX1 result can carry two `querynode` attributes (an old `false` and the new
