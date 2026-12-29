@@ -10,6 +10,7 @@ import static org.easymock.EasyMock.replay;
 import static org.easymock.EasyMock.verify;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -288,6 +289,11 @@ public class MessageResourceTests {
 		} finally {
 			deployed.stop();
 		}
+	}
+
+	@Test
+	public void testDebugEndpointIsNotServed() throws Exception {
+		assertNotEquals(200, post("/mytest", "{}").statusCode());
 	}
 
 	// ---------------------------------------------------------------- neighborhood query

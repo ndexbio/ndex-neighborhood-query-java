@@ -362,5 +362,3 @@ They are documented here so the reference matches the service.
   `true`) or two `_querynode` attributes. CX2 results do not have this problem.
 - **No CORS headers are sent.** The service cannot be called directly from a
   browser on another origin.
-- **A debug endpoint is exposed.** `POST /mytest` prints the request body to
-  the log and returns `abc`.

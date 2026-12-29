@@ -1,8 +1,6 @@
 package org.ndexbio;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
@@ -13,8 +11,6 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 
-import jakarta.servlet.ServletInputStream;
-import jakarta.servlet.http.HttpServletRequest;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.GET;
@@ -23,7 +19,6 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
-import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 
@@ -97,28 +92,7 @@ public class MessageResource {
      result.put("pid", String.valueOf(ProcessHandle.current().pid()));
      return result;
   }
-  
-  
- 
-  
-	@POST
-	@Path("/mytest")
-	@Produces("application/json")
-	@Consumes(MediaType.APPLICATION_JSON)
 
-    public String mytest (@Context HttpServletRequest request/*, InputStream in*/) throws IOException {
-	  // String contentType = request.getContentType();
-	   ServletInputStream in = request.getInputStream();
-	   
-	   BufferedReader br = new BufferedReader(new InputStreamReader(in));
-	   String readLine;
-
-	   while (((readLine = br.readLine()) != null)) {
-	   System.out.println(readLine);
-	   }
-	   return "abc";
-	}
-  
 	@POST
 	@Path("/network/{networkId}/interconnectquery")
 	@Produces("application/json")
